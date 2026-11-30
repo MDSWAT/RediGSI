@@ -50,6 +50,9 @@ test("governance enforces roles, geography, privacy, proposal transitions, audit
     const serviceSQL = migration("202611270009_service_role_public_view.sql");
     await db.exec(serviceSQL);
     await db.exec(serviceSQL);
+    const photoSQL = migration("202611270011_entrepreneur_photos.sql");
+    await db.exec(photoSQL);
+    await db.exec(photoSQL);
     // Import scripts write as the service role; the stored public projection must not block them.
     await db.exec(`set role service_role; insert into public.redi_records(collection,id,data) values ('communities','service-write','{"id":"service-write","name":"x","visibility":"public","publicationStatus":"published","privacyReviewed":true,"publicRecord":{"name":"x"}}'); reset role;`);
     assert.equal((await db.query(`select public_view->>'name' as name from public.redi_records where id='service-write'`)).rows[0].name, "x");
@@ -93,6 +96,85 @@ test("governance enforces roles, geography, privacy, proposal transitions, audit
           args,
         )
       ).rows[0].result;
+    await t.test("detail edits preserve unrelated fields and enforce both record and new territory", async () => {
+      await db.exec("reset role");
+      const community = { id: "edit-community", name: "Old community", country: "RO", county: "Cluj",
+        population: 42, notes: "private", geometry: { type: "Point", coordinates: [23, 46] } };
+      const entrepreneur = { id: "edit-business", name: "Old name", business: "Old business", country: "RO",
+        county: "Cluj", lat: 46, lng: 23, communityId: "edit-community", extra: { original: "kept" } };
+      await db.query("insert into public.redi_records(collection,id,data) values('communities',$1,$2),('entrepreneurs',$3,$4)", [
+        community.id, JSON.stringify(community), entrepreneur.id, JSON.stringify(entrepreneur),
+      ]);
+      await actor(EDITOR);
+      await rpc("redi_mutate_records", ["communities", "update", JSON.stringify([{ id: community.id, name: "New community", population: null }]), [], false]);
+      await rpc("redi_mutate_records", ["entrepreneurs", "update", JSON.stringify([{ id: entrepreneur.id, name: "New name", business: "" }]), [], false]);
+      const page = await rpc("redi_workspace_page", [0, 600]);
+      const savedCommunity = page.communities.find((c) => c.id === community.id);
+      const savedEntrepreneur = page.entrepreneurs.find((e) => e.id === entrepreneur.id);
+      assert.equal(savedCommunity.population, null);
+      assert.deepEqual(savedCommunity.geometry, community.geometry);
+      assert.equal(savedCommunity.notes, "private");
+      assert.equal(savedEntrepreneur.name, "New name");
+      assert.equal(savedEntrepreneur.business, "");
+      assert.equal(savedEntrepreneur.communityId, community.id);
+      assert.deepEqual(savedEntrepreneur.extra, entrepreneur.extra);
+      await assert.rejects(rpc("redi_mutate_records", ["entrepreneurs", "update", JSON.stringify([{ id: entrepreneur.id, country: "MD" }]), [], false]), /Outside geographic scope/);
+      await actor(VIEWER);
+      await assert.rejects(rpc("redi_mutate_records", ["entrepreneurs", "update", JSON.stringify([{ id: entrepreneur.id, name: "Denied" }]), [], false]), /Editing requires/);
+      await db.exec("reset role");
+      await db.exec("delete from public.redi_records where id in ('edit-community','edit-business')");
+    });
+    await t.test("entrepreneur photos follow record visibility, edit scope and deletion", async () => {
+      await db.exec("reset role");
+      for (const [id, country, county, visibility] of [
+        ["photo-in", "RO", "Cluj", "restricted"],
+        ["photo-out", "MD", "Chisinau", "restricted"],
+        ["photo-secret", "RO", "Cluj", "confidential"],
+      ]) {
+        await db.query("insert into public.redi_records(collection,id,data) values('entrepreneurs',$1,$2)", [
+          id, JSON.stringify({ id, name: id, country, county, visibility }),
+        ]);
+      }
+      await actor(EDITOR);
+      await rpc("redi_mutate_records", ["entrepreneurs", "update", JSON.stringify([{
+        id: "photo-in", lat: 46.8, lng: 23.6, approx: true,
+        communityId: "ro", communityLinkManual: true,
+      }]), [], false]);
+      const placed = (await rpc("redi_workspace_page", [0, 600])).entrepreneurs.find((e) => e.id === "photo-in");
+      assert.equal(placed.communityLinkManual, true);
+      assert.equal(placed.communityId, "ro");
+      assert.equal(placed.lat, 46.8);
+      await assert.rejects(rpc("redi_mutate_records", ["entrepreneurs", "update", JSON.stringify([{
+        id: "photo-in", country: "MD", communityId: "md",
+      }]), [], false]), /Outside geographic scope/);
+      const revision = await rpc("redi_set_entrepreneur_photo", ["photo-in", "https://example.test/a.png", null, null]);
+      assert.ok(revision);
+      await assert.rejects(rpc("redi_set_entrepreneur_photo", ["photo-out", "https://example.test/a.png", null, null]), /Outside geographic scope/);
+      await assert.rejects(rpc("redi_set_entrepreneur_photo", ["photo-secret", "https://example.test/a.png", null, null]), /Outside geographic scope/);
+      await assert.rejects(rpc("redi_set_entrepreneur_photo", ["photo-in", "http://example.test/a", null, null]), /Invalid photo URL/);
+      await assert.rejects(rpc("redi_set_entrepreneur_photo", ["photo-in", null, Buffer.from("not an image!").toString("base64"), null]), /Invalid photo/);
+      await assert.rejects(rpc("redi_set_entrepreneur_photo", ["photo-in", null, Buffer.from("not an image!").toString("base64"), "image/png"]), /Invalid photo/);
+      const png = Buffer.from("89504e470d0a1a0a00000000", "hex").toString("base64");
+      const tooLarge = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(1048569)]).toString("base64");
+      await assert.rejects(rpc("redi_set_entrepreneur_photo", ["photo-in", null, tooLarge, "image/png"]), /Invalid photo/);
+      await rpc("redi_set_entrepreneur_photo", ["photo-in", null, png, "image/png"]);
+      assert.equal((await rpc("redi_get_entrepreneur_photo", ["photo-in"])).data, png);
+      const page = await rpc("redi_workspace_page", [0, 600]);
+      assert.ok(page.entrepreneurs.find((e) => e.id === "photo-in").photoUpdatedAt);
+      assert.equal(JSON.stringify(page).includes(png), false);
+      await actor(VIEWER);
+      assert.equal((await rpc("redi_get_entrepreneur_photo", ["photo-in"])).type, "image/png");
+      await assert.rejects(rpc("redi_set_entrepreneur_photo", ["photo-in", null, null, null]), /GIS editor required/);
+      await actor(null);
+      await assert.rejects(rpc("redi_get_entrepreneur_photo", ["photo-in"]), /Photo not found/);
+      await actor(ADMIN);
+      await rpc("redi_mutate_records", ["entrepreneurs", "delete", "[]", ["photo-in"], false]);
+      await assert.rejects(rpc("redi_get_entrepreneur_photo", ["photo-in"]), /Photo not found/);
+      await db.exec("reset role");
+      assert.equal((await db.query("select count(*)::int as n from public.redi_audit_events where entity_id='photo-in' and action='photo_updated'")).rows[0].n, 2);
+      await db.exec("delete from public.redi_records where collection='entrepreneurs' and id in ('photo-in','photo-out','photo-secret')");
+      assert.equal((await db.query("select count(*)::int as n from public.redi_entrepreneur_photos")).rows[0].n, 0);
+    });
     await t.test(
       "public cannot read restricted records, raw tables or legacy RPCs",
       async () => {
@@ -881,6 +963,26 @@ test("governance enforces roles, geography, privacy, proposal transitions, audit
         );
       },
     );
+    await t.test("a public entrepreneur snapshot exposes only the linked photo, and revocation hides it", async () => {
+      await db.exec("reset role");
+      // The current publication workflow publishes only communities; simulate a future entrepreneur snapshot.
+      await db.exec("alter table public.redi_records alter column public_view drop expression");
+      await db.query("insert into public.redi_records(collection,id,data,public_view) values('entrepreneurs','published-business',$1,$2)", [
+        JSON.stringify({ id: "published-business", name: "private name", country: "RO", county: "Cluj", visibility: "restricted" }),
+        JSON.stringify({ id: "published-business", name: "reviewed name", country: "RO" }),
+      ]);
+      await actor(EDITOR);
+      await rpc("redi_set_entrepreneur_photo", ["published-business", "https://example.test/public.png", null, null]);
+      await actor(null);
+      const visible = (await rpc("redi_workspace_page", [0, 600])).entrepreneurs.find((e) => e.id === "published-business");
+      assert.equal(visible.name, "reviewed name");
+      assert.ok(visible.photoUpdatedAt);
+      assert.equal((await rpc("redi_get_entrepreneur_photo", ["published-business"])).url, "https://example.test/public.png");
+      await db.exec("reset role");
+      await db.exec("update public.redi_records set public_view=null where collection='entrepreneurs' and id='published-business'");
+      await actor(null);
+      await assert.rejects(rpc("redi_get_entrepreneur_photo", ["published-business"]), /Photo not found/);
+    });
   } finally {
     await db.close();
   }

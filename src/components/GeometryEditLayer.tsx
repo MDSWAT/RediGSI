@@ -32,7 +32,7 @@ export default function GeometryEditLayer({
         geometry: request.geometry,
       } as Feature,
       {
-        style: { color: "#107c70", weight: 3, fillOpacity: 0.18 },
+        style: { color: "#4338ca", weight: 3, fillOpacity: 0.18 },
         pointToLayer: (_feature, latlng) =>
           L.marker(latlng, {
             draggable: true,

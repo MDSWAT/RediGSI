@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DOMParser } from "@xmldom/xmldom";
+import { booleanPointInPolygon, point } from "@turf/turf";
 import { sourceLoader } from "./helpers/load-typescript.mjs";
 const load = sourceLoader({ DOMParser });
 const { parseKML } = load(new URL("../src/lib/kml.ts", import.meta.url));
@@ -16,7 +17,18 @@ const { createPointIndex } = load(
 const { importBatches } = load(
   new URL("../src/lib/importBatches.ts", import.meta.url),
 );
+const { communityPlacement } = load(new URL("../src/lib/geo.ts", import.meta.url));
 const clean = (value) => JSON.parse(JSON.stringify(value));
+test("community placement uses a usable reference or point on the shape, never an unresolved boundary", () => {
+  const polygon = { type: "Polygon", coordinates: [[[20, 40], [24, 40], [24, 41], [21, 41], [21, 44], [20, 44], [20, 40]]] };
+  const location = communityPlacement({ geometry: polygon });
+  assert.ok(location);
+  assert.equal(booleanPointInPolygon(point([location.lng, location.lat]), polygon), true);
+  assert.deepEqual(clean(communityPlacement({ geometry: polygon, boundary: { referencePoint: [23, 46] } })), { lat: 46, lng: 23 });
+  assert.equal(communityPlacement({ geometry: polygon, boundary: { referencePoint: null } }), undefined);
+  assert.equal(communityPlacement({ geometry: null }), undefined);
+  assert.equal(communityPlacement({ geometry: { type: "Point", coordinates: [0, 0] } }), undefined);
+});
 const kml = `<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><name>Punct sursă</name><ExtendedData><Data name="country"><value>RO</value></Data></ExtendedData><Point><coordinates>23,46,100</coordinates></Point></Placemark><Placemark><name>Fără localizare</name><description>Text original</description></Placemark><Placemark><name>Arie</name><Polygon><outerBoundaryIs><LinearRing><coordinates>23,46 24,46 24,47 23,46</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></Document></kml>`;
 test("KML imports points, polygons, original properties and unlocated placemarks without inventing coordinates", async () => {
   const fc = parseKML(kml, new DOMParser());

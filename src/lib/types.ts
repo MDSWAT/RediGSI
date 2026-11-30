@@ -31,6 +31,8 @@ export interface BaseRecord {
 export interface Located {
   siruta?: string;
   locality?: string;
+  municipality?: string;
+  region?: string;
   county?: string;
   country: string;
   lat?: number;
@@ -77,9 +79,10 @@ export interface Community extends BaseRecord {
   boundary?: AdministrativeBoundary;
   siruta?: string;
   locality?: string;
+  municipality?: string;
   county?: string;
   country: string;
-  population?: number;
+  population?: number | null;
   notes?: string;
 }
 
@@ -90,8 +93,11 @@ export interface Entrepreneur extends BaseRecord, Located {
   phone?: string;
   email?: string;
   address?: string;
-  /** Community the entrepreneur falls inside / next to (computed). */
+  /** Community linked spatially or chosen explicitly by an editor. */
   communityId?: string;
+  communityLinkManual?: boolean;
+  /** Server-provided photo revision, without the image itself. */
+  photoUpdatedAt?: string | null;
 }
 
 export interface PartnerClient extends BaseRecord, Located {

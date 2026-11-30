@@ -34,6 +34,11 @@ export function filterRows<T extends object>(
   rows: T[],
   filters: WorkspaceFilters,
 ): T[] {
+  if (
+    !filters.country && !filters.county && !filters.municipality &&
+    (collection !== "entrepreneurs" || !filters.sector) &&
+    (collection !== "clients" || (!filters.partner && !filters.year))
+  ) return rows;
   return rows.filter((value) => {
     const row = value as Record<string, unknown>;
     return (

@@ -5,13 +5,13 @@ import Link from "next/link";
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { Geometry } from "geojson";
 import { useStore } from "@/lib/useStore";
-import type { CollectionName, Community, CommunityStatus } from "@/lib/types";
+import type { CollectionName, Community, CommunityStatus, Entrepreneur } from "@/lib/types";
 import {
   KIND_LABELS,
   SOURCE_LABELS,
   STATUS_LABELS,
 } from "@/lib/types";
-import { assignCommunity, boundsOf, norm, validLatLng } from "@/lib/geo";
+import { assignCommunity, boundsOf, communityAt, norm, normCountry, normSiruta, validLatLng } from "@/lib/geo";
 import { computeOverlap, type OverlapLevel } from "@/lib/overlap";
 import { exportCSV, exportXLSX, overlapRows } from "@/lib/export";
 import type { DrawShape, Focus } from "./MapView";
@@ -47,6 +47,8 @@ const AnalyticsWorkspace = dynamic(() => import("./AnalyticsWorkspace"));
 const DataWorkspace = dynamic(() => import("./DataWorkspace"));
 const AdministrationWorkspace = dynamic(() => import("./AdministrationWorkspace"));
 const ManualEntryDialog = dynamic(() => import("./ManualEntryDialog"));
+const EntrepreneurEditor = dynamic(() => import("./EntrepreneurEditor"));
+const EntrepreneurDetailsForm = dynamic(() => import("./EntrepreneurDetailsForm"));
 
 const MapView = dynamic(() => import("./MapView"), {
   ssr: false,
@@ -170,6 +172,7 @@ export default function App({
   const [submissionDrawing, setSubmissionDrawing] = useState(false);
   const [clusterPoints, setClusterPoints] = useState(true);
   const [hatched, setHatched] = useState(false);
+  const [showLabels, setShowLabels] = useState(false);
   const [geometryEditRequest, setGeometryEditRequest] =
     useState<GeometryEditRequest>();
   const [editedGeometry, setEditedGeometry] = useState<Geometry>();
@@ -178,6 +181,11 @@ export default function App({
   const [publicationTarget, setPublicationTarget] = useState<Community>();
   const [coordinateTarget, setCoordinateTarget] = useState<Community>();
   const [previewGeometry, setPreviewGeometry] = useState<Geometry>();
+  const [entrepreneurTarget, setEntrepreneurTarget] = useState<Entrepreneur>();
+  const [entrepreneurDetailsTarget, setEntrepreneurDetailsTarget] = useState<Entrepreneur>();
+  const [placingEntrepreneur, setPlacingEntrepreneur] = useState<string>();
+  const [placementBusy, setPlacementBusy] = useState(false);
+  const [placementError, setPlacementError] = useState("");
   useEffect(() => {
     let alive = true;
     fetch("/api/session")
@@ -338,6 +346,7 @@ export default function App({
   const focusPoint = (lat: number, lng: number) =>
     setFocus({ lat, lng, zoom: 16, nonce: nextNonce() });
   const draw = (shape: DrawShape) => {
+    setPlacingEntrepreneur(undefined);
     setDrawRequest({ shape, nonce: nextNonce() });
     setPanelOpen(false);
   };
@@ -431,8 +440,10 @@ export default function App({
 
   const nq = norm(useDeferredValue(q));
   const communities = useMemo(
-    () =>
-      filteredDB.communities.filter(
+    () => {
+      if (!statusFilter && !countryFilter && !unlocatedOnly && !healthOnly && !nq)
+        return filteredDB.communities;
+      return filteredDB.communities.filter(
         (c) =>
           (!statusFilter || c.status === statusFilter) &&
           (!countryFilter || c.country === countryFilter) &&
@@ -445,7 +456,8 @@ export default function App({
             norm([c.name, c.locality, c.county, c.siruta].join(" ")).includes(
               nq,
             )),
-      ),
+      );
+    },
     [
       filteredDB.communities,
       statusFilter,
@@ -456,7 +468,7 @@ export default function App({
     ],
   );
   const entrepreneurs = useMemo(
-    () =>
+    () => !nq ? filteredDB.entrepreneurs :
       filteredDB.entrepreneurs.filter(
         (e) =>
           !nq ||
@@ -471,8 +483,11 @@ export default function App({
       : tab === "entrepreneurs" ? { ...filteredDB, entrepreneurs } : filteredDB,
     [tab, filteredDB, communities, entrepreneurs],
   );
-  const shapeCount = useMemo(() => groupBoundaryRecords(communities).length, [communities]);
   const totalShapeCount = useMemo(() => groupBoundaryRecords(db.communities).length, [db.communities]);
+  const shapeCount = useMemo(
+    () => communities === db.communities ? totalShapeCount : groupBoundaryRecords(communities).length,
+    [communities, db.communities, totalShapeCount],
+  );
   const entrepreneurCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const e of db.entrepreneurs) {
@@ -513,7 +528,17 @@ export default function App({
 
   const saveCommunity = async (c: Omit<Community, "id">) => {
     if (editing) {
-      await store.update("communities", [{ ...c, id: editing.id }]);
+      const patch: { id: string } & Record<string, string | number | null> = { id: editing.id };
+      for (const key of ["name", "classification", "kind", "status", "siruta", "locality", "municipality", "region", "county", "country", "notes"] as const) {
+        const value = c[key] ?? "";
+        const previous = key === "country" ? normCountry(editing.country)
+          : key === "siruta" ? normSiruta(editing.siruta) ?? ""
+          : editing[key] ?? "";
+        if (value !== previous) patch[key] = key === "municipality" && !value ? null : value;
+      }
+      if ((c.population ?? null) !== (editing.population ?? null))
+        patch.population = c.population ?? null;
+      if (Object.keys(patch).length > 1) await store.update("communities", [patch]);
       setEditing(null);
       flash("Comunitate actualizată.");
     } else {
@@ -535,6 +560,7 @@ export default function App({
 
   const relinkAll = async () => {
     const changes = db.entrepreneurs
+      .filter((e) => !e.communityLinkManual)
       .map((e) => ({
         id: e.id,
         communityId: assignCommunity(e, db.communities) ?? "",
@@ -548,6 +574,46 @@ export default function App({
     flash(`${changes.length} legături actualizate.`);
   };
 
+  const placeEntrepreneur = async (id: string, lat: number, lng: number, community?: Community) => {
+    if (!canEdit(access) || placementBusy) throw new Error("Plasarea nu este disponibilă.");
+    const entrepreneur = db.entrepreneurs.find((e) => e.id === id);
+    if (!entrepreneur || !validLatLng(lat, lng)) {
+      throw new Error("Poziția sau antreprenorul nu este valid.");
+    }
+    setPlacementBusy(true);
+    setPlacementError("");
+    try {
+      await store.update("entrepreneurs", [{
+        id, lat, lng, approx: !!community,
+        communityId: community?.id ?? communityAt(lat, lng, db.communities)?.id ?? "",
+        communityLinkManual: !!community,
+        ...(community ? {
+          country: community.country, region: community.region ?? "", county: community.county ?? "",
+          locality: community.locality ?? "", municipality: community.locality ?? "", siruta: community.siruta ?? "",
+        } : {}),
+      }]);
+      setPlacingEntrepreneur(undefined);
+      setEntrepreneurTarget(undefined);
+      focusPoint(lat, lng);
+      flash(community ? "Antreprenor plasat orientativ în comunitate." : "Poziția antreprenorului a fost salvată.");
+    } finally {
+      setPlacementBusy(false);
+    }
+  };
+  const startEntrepreneurPlacement = (id: string) => {
+    setDrawRequest(undefined);
+    setPlacingEntrepreneur(id);
+    setPlacementError("");
+  };
+  useEffect(() => {
+    if (!placingEntrepreneur) return;
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !placementBusy) setPlacingEntrepreneur(undefined);
+    };
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, [placingEntrepreneur, placementBusy]);
+
   const removeCommunity = async (c: Community) => {
     if (
       !confirm(
@@ -558,7 +624,7 @@ export default function App({
     await store.remove("communities", [c.id]);
     const orphans = db.entrepreneurs
       .filter((e) => e.communityId === c.id)
-      .map((e) => ({ id: e.id, communityId: "" }));
+      .map((e) => ({ id: e.id, communityId: "", communityLinkManual: false }));
     if (orphans.length) await store.update("entrepreneurs", orphans);
     if (selectedId === c.id) setSelectedId(undefined);
   };
@@ -621,7 +687,7 @@ export default function App({
           href="/"
           aria-label="Roma Community Map — acasă"
         >
-          <span className="brand-mark">
+          <span className="brand-mark" aria-hidden="true">
             <Icon name="map" size={22} />
           </span>
           <span className="rail-wordmark">RediGSI</span>
@@ -1026,19 +1092,24 @@ export default function App({
                       {c.id === selectedId && (
                         <CommunityDetails community={c} />
                       )}
+                      {canEdit(access) && (
+                        <div className="li-actions">
+                          <button onClick={() => setEditing(c)}>
+                            Editează detaliile
+                          </button>
+                        </div>
+                      )}
                       {c.id === selectedId && canEdit(access) && (
                         <div
                           className="li-actions"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <button onClick={() => setEditing(c)}>
-                            Editează detaliile
-                          </button>
                           {c.geometry && (
                             <button
                               disabled={geometryBusy}
                               onClick={() => {
                                 if (!leaveGeometryEditor()) return;
+                                setPlacingEntrepreneur(undefined);
                                 setDrawRequest(undefined);
                                 setGeometryEditRequest({
                                   id: c.id,
@@ -1225,6 +1296,28 @@ export default function App({
                         )}
                       </div>
                     </button>
+                    {canEdit(access) && (
+                      <div className="btn-row">
+                        <button type="button" className="entrepreneur-edit-button"
+                          onClick={() => setEntrepreneurDetailsTarget(e)}>
+                          Editează detaliile
+                        </button>
+                        <button type="button" className="entrepreneur-edit-button"
+                          disabled={!!geometryEditRequest || submissionDrawing || placementBusy}
+                          onClick={() => setEntrepreneurTarget(e)}>
+                          Plasează / fotografie
+                        </button>
+                        <button type="button" className="entrepreneur-drag"
+                          disabled={!!geometryEditRequest || submissionDrawing || placementBusy}
+                          draggable={!geometryEditRequest && !submissionDrawing && !placementBusy}
+                          onClick={() => { startEntrepreneurPlacement(e.id); setPanelOpen(false); }}
+                          onDragStart={(event) => {
+                            event.dataTransfer.setData("application/x-redi-entrepreneur", e.id);
+                            event.dataTransfer.effectAllowed = "move";
+                            startEntrepreneurPlacement(e.id);
+                          }}>Trage pe hartă</button>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -1515,6 +1608,7 @@ export default function App({
                   ? "—"
                   : shapeCount}{" "}
                 forme
+                {store.loading && !store.error && " · se încarcă"}
               </span>
               <div className="map-toolbar-actions">
                 <button
@@ -1532,6 +1626,14 @@ export default function App({
                 >
                   <Icon name="hatch" size={16} />
                   <span>Hașurare</span>
+                </button>
+                <button
+                  aria-pressed={showLabels}
+                  aria-label="Etichete (disponibile de la zoom 10)"
+                  title="Etichetele apar la niveluri de zoom apropiate"
+                  onClick={() => setShowLabels((v) => !v)}
+                >
+                  Etichete
                 </button>
                 <button onClick={fitAll}>
                   <Icon name="fit" size={17} />
@@ -1570,6 +1672,13 @@ export default function App({
                 Desenează limita propusă · Esc pentru anulare
               </div>
             )}
+            {placingEntrepreneur && (
+              <div className="map-mode-notice" role="status">
+                Alegeți pe hartă poziția pentru {db.entrepreneurs.find((e) => e.id === placingEntrepreneur)?.name}.
+                {placementError && <span className="error" role="alert"> {placementError}</span>}
+                <button type="button" disabled={placementBusy} onClick={() => setPlacingEntrepreneur(undefined)}>Anulează</button>
+              </div>
+            )}
             {previewGeometry && (
               <button
                 className="clear-preview"
@@ -1583,16 +1692,23 @@ export default function App({
               hatched={hatched}
               editRequest={canEdit(access) ? geometryEditRequest : undefined}
               onGeometryChange={setEditedGeometry}
-              canDraw={canEdit(access) || submissionDrawing}
+              canDraw={(canEdit(access) || submissionDrawing) && !placingEntrepreneur}
               proposalMode={submissionDrawing}
               previewGeometry={previewGeometry}
               db={mapDB}
+              loading={store.loading}
+              showLabels={showLabels}
               selectedId={selectedId}
               focus={focus}
               drawRequest={drawRequest}
               overlap={overlap?.rows}
               onCreateShape={onCreateShape}
               onSelectCommunity={onSelectCommunity}
+              placementId={canEdit(access) && !geometryEditRequest && !submissionDrawing ? placingEntrepreneur : undefined}
+              onPlaceEntrepreneur={(id, lat, lng) => {
+                void placeEntrepreneur(id, lat, lng).catch((error: unknown) =>
+                  setPlacementError(error instanceof Error ? error.message : "Poziția nu a putut fi salvată."));
+              }}
             />
             <details className="map-key" aria-label="Legenda hărții">
               <summary>Legendă</summary>
@@ -1640,6 +1756,33 @@ export default function App({
         )}
       </main>
 
+      {canEdit(access) && entrepreneurTarget && (
+        <EntrepreneurEditor
+          key={entrepreneurTarget.id}
+          entrepreneur={db.entrepreneurs.find((e) => e.id === entrepreneurTarget.id) ?? entrepreneurTarget}
+          communities={db.communities}
+          onPlace={(lat, lng, community) => placeEntrepreneur(entrepreneurTarget.id, lat, lng, community)}
+          onPhoto={(revision) => store.setEntrepreneurPhoto(entrepreneurTarget.id, revision)}
+          onMap={() => {
+            startEntrepreneurPlacement(entrepreneurTarget.id);
+            setEntrepreneurTarget(undefined);
+            setPanelOpen(false);
+          }}
+          onClose={() => setEntrepreneurTarget(undefined)}
+        />
+      )}
+      {canEdit(access) && entrepreneurDetailsTarget && (
+        <EntrepreneurDetailsForm
+          key={entrepreneurDetailsTarget.id}
+          entrepreneur={entrepreneurDetailsTarget}
+          onSave={async (patch) => {
+            if (Object.keys(patch).length) await store.update("entrepreneurs", [{ id: entrepreneurDetailsTarget.id, ...patch }]);
+            setEntrepreneurDetailsTarget(undefined);
+            flash("Antreprenor actualizat.");
+          }}
+          onClose={() => setEntrepreneurDetailsTarget(undefined)}
+        />
+      )}
       {canEdit(access) && (draft || editing) && (
         <CommunityForm
           db={db}
@@ -1726,6 +1869,7 @@ export default function App({
           onDraw={(fields) => {
             setProposalDraft(fields);
             setProposalOpen(false);
+            setPlacingEntrepreneur(undefined);
             setSubmissionDrawing(true);
             setModule("map");
             setTab("communities");

@@ -5,6 +5,7 @@ import { filterWorkspace, type WorkspaceFilters } from "@/lib/workspaceFilters";
 import type { DB } from "@/lib/types";
 import { COUNTRY_LABELS, STATUS_LABELS } from "@/lib/types";
 import { groupBoundaryRecords } from "@/lib/boundaries";
+import { demographicTotals } from "@/lib/demographics";
 export default function AnalyticsWorkspace({
   db,
   filters,
@@ -38,6 +39,12 @@ export default function AnalyticsWorkspace({
   const max = Math.max(1, ...rows.map((r) => r.n));
   const businesses = selected.entrepreneurs;
   const clients = selected.clients;
+  const demographics = demographicTotals(communities);
+  const classifications = new Map<string, number>();
+  for (const community of communities) {
+    const classification = community.classification?.trim() || "Neclasificată";
+    classifications.set(classification, (classifications.get(classification) ?? 0) + 1);
+  }
   return (
     <section className="module-workspace">
       <div className="module-title">
@@ -71,30 +78,28 @@ export default function AnalyticsWorkspace({
               <dd>{communities.length.toLocaleString("ro-RO")}</dd>
             </div>
             <div>
-              <dt>Zone distincte</dt>
+              <dt>Populație localități raportată</dt>
               <dd>
-                {groupBoundaryRecords(communities).length.toLocaleString(
-                  "ro-RO",
-                )}
+                {demographics.populationRecords ? demographics.population.toLocaleString("ro-RO") : "N/D"}
               </dd>
             </div>
             <div>
-              <dt>De verificat</dt>
+              <dt>Romi recensământ raportat</dt>
               <dd>
-                {communities
-                  .filter((c) => c.status !== "validat")
-                  .length.toLocaleString("ro-RO")}
+                {demographics.romaRecords ? demographics.roma.toLocaleString("ro-RO") : "N/D"}
               </dd>
             </div>
             <div>
-              <dt>Fără geometrie</dt>
-              <dd>
-                {communities
-                  .filter((c) => !c.geometry)
-                  .length.toLocaleString("ro-RO")}
-              </dd>
+              <dt>Antreprenori accesibili</dt>
+              <dd>{businesses.length.toLocaleString("ro-RO")}</dd>
             </div>
           </dl>
+          <p className="analytics-caveat">
+            Sume ale valorilor raportate, nu populații unice: localitățile și
+            contururile se pot suprapune. Acoperire: {demographics.populationRecords}
+            /{communities.length} pentru populația totală și {demographics.romaRecords}
+            /{communities.length} pentru recensământul Roma. Datele lipsă nu sunt zero.
+          </p>
           <div className="analytics-columns">
             <section>
               <h3>Acoperire pe țări</h3>
@@ -121,16 +126,12 @@ export default function AnalyticsWorkspace({
               )}
             </section>
             <section>
-              <h3>Calitatea registrului</h3>
+              <h3>Clasificarea comunităților</h3>
               <dl className="quality-list">
-                {Object.entries(STATUS_LABELS).map(([code, label]) => (
-                  <div key={code}>
-                    <dt>
-                      <span className={`badge ${code}`}>{label}</span>
-                    </dt>
-                    <dd>
-                      {communities.filter((c) => c.status === code).length}
-                    </dd>
+                {[...classifications].sort((a, b) => b[1] - a[1]).map(([label, count]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{count.toLocaleString("ro-RO")}</dd>
                   </div>
                 ))}
               </dl>
@@ -140,6 +141,17 @@ export default function AnalyticsWorkspace({
               </p>
             </section>
           </div>
+          <section className="territory-section">
+            <h3>Calitatea registrului</h3>
+            <dl className="quality-list">
+              <div><dt>Zone distincte</dt><dd>{groupBoundaryRecords(communities).length.toLocaleString("ro-RO")}</dd></div>
+              <div><dt>De verificat</dt><dd>{communities.filter((c) => c.status !== "validat").length.toLocaleString("ro-RO")}</dd></div>
+              <div><dt>Fără geometrie</dt><dd>{communities.filter((c) => !c.geometry).length.toLocaleString("ro-RO")}</dd></div>
+              {Object.entries(STATUS_LABELS).map(([code, label]) => (
+                <div key={code}><dt>{label}</dt><dd>{communities.filter((c) => c.status === code).length}</dd></div>
+              ))}
+            </dl>
+          </section>
           <section className="territory-section">
             <h3>Comparație teritorială</h3>
             <div className="table-wrap">

@@ -77,6 +77,22 @@ export function center(g: Geometry): { lat: number; lng: number } {
   return { lng: c[0], lat: c[1] };
 }
 
+/** An indicative community position, never a surveyed entrepreneur address. */
+export function communityPlacement(c: Community): { lat: number; lng: number } | undefined {
+  if (c.boundary) {
+    const point = c.boundary.referencePoint;
+    return point && validLatLng(point[1], point[0]) ? { lat: point[1], lng: point[0] } : undefined;
+  }
+  if (!c.geometry) return undefined;
+  try {
+    const [lng, lat] = turf.pointOnFeature(c.geometry as turf.AllGeoJSON).geometry.coordinates;
+    return validLatLng(lat, lng) ? { lat, lng } : undefined;
+  } catch {
+    // Imported geometry may be incomplete; it cannot be used for placement.
+    return undefined;
+  }
+}
+
 /** Leaflet-style bounds [[south, west], [north, east]]. */
 export function boundsOf(g: Geometry): [[number, number], [number, number]] {
   const [w, s, e, n] = turf.bbox(g as turf.AllGeoJSON);

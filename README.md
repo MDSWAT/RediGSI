@@ -69,12 +69,18 @@ Verificarea parserului: `npm test` (Node.js 22.18+).
 
 Butonul **Adaugă manual**, disponibil în fiecare panou, permite salvarea unei comunități punctuale (coordonate sau nomenclator), a unui antreprenor, a unui client de partener sau a unei localități SIRUTA. Selectați tipul de înregistrare în formular. Comunitățile cu limite de stradă/cartier se desenează în continuare direct pe hartă. Un eșec de salvare păstrează formularul completat și afișează eroarea.
 
+Editorii pot folosi **Editează detaliile** în listele comunităților și antreprenorilor. Modificările sunt verificate pentru rol și teritoriu și nu schimbă automat proiecția publică. Datele teritoriale ale unui antreprenor nu mută automat pinul și nu schimbă comunitatea asociată; acestea se gestionează separat prin **Plasează / fotografie**. Geometria unei comunități se corectează separat, folosind editorul de geometrie sau GPS.
+
 Opțiunea **Sumar REDI pe țară** creează un sumar manual separat, cu sursă și observații, fără a modifica fișierele deja importate. Totalul localităților se calculează din cele patru categorii; populația necompletată rămâne N/D. Atât introducerea manuală, cât și importul folosesc aceeași stocare Supabase.
 
 1. **Nomenclator SIRUTA** (cod, denumire, județ, lat, lng) – permite plasarea pe hartă a rândurilor care au doar localitatea sau codul SIRUTA.
 2. **Catalogul de comunități**.
 3. **Antreprenori** – sunt legați automat de comunități (în poligon / la ≤300 m de stradă / ≤500 m de punct / aceeași localitate dacă e singura comunitate acolo).
 4. **Clienți parteneri**.
+
+Editorii pot trage un antreprenor din listă pe hartă, pot alege punctul prin clic/atingere sau pot introduce coordonate. „Plasează / fotografie” permite și alegerea unei comunități cu localizare disponibilă: punctul rezultat este orientativ, nu o adresă exactă, iar legătura manuală este păstrată la recalculare. Fotografia este opțională: JPEG, PNG sau WebP de cel mult 1 MB, ori un URL HTTPS; antreprenorii individuali sunt afișați ca pini. Pentru performanță, fotografiile apar pe pini individuali la zoom apropiat, cu maximum 80 pe ecran, și în detaliile punctului sau grupului. Un URL extern este încărcat de browser, iar gazda sa poate vedea accesarea.
+
+Aplicați în ordine migrațiile Supabase existente, apoi `supabase/migrations/202611270011_entrepreneur_photos.sql`. Fotografiile sunt stocate separat de paginile hărții, sunt accesibile numai celor care pot vedea antreprenorul și nu sunt memorate în cache de endpoint. Dacă un antreprenor are o proiecție publică, fotografia sa devine automat publică; în prezent fluxul de publicare existent creează proiecții publice numai pentru comunități. Cache-ul paginilor hărții publice poate întârzia actualizarea indicatorului fotografiei. Actualizările fotografiilor sunt înregistrate în jurnal fără a copia imaginea în istoric. Validarea teritorială folosește atributele administrative, nu o verificare geometrică PostGIS.
 
 Formate acceptate: CSV (separator `,` `;` sau tab), XLSX/XLS/ODS, GeoJSON și KML. Coloanele sunt potrivite automat după nume (RO/EN) și pot fi corectate manual; coloanele necunoscute se păstrează în datele originale, dar sunt excluse din exporturile cu listă de câmpuri permisă.
 
@@ -119,6 +125,12 @@ Registrul are acum un import suplimentar de contururi reale pentru toate cele 62
 La verificarea importului inițial din Administrare → Jurnal, `boundaryImport.ts` completează în Supabase geometria originală a înregistrărilor de catalog. Nu este necesară o nouă schemă SQL. Sunt păstrate editările numelui, statusului și notelor; geometriile personalizate și înregistrările șterse sunt excluse. Comparația întregului document la actualizare protejează și editările concurente. Importul se poate relua după o eroare și are un marcaj de finalizare în baza de date, ascuns din lista de sumare.
 
 Contururile comune sunt desenate o singură dată; popup-ul oferă acces la fiecare rând. Liniile întrerupte indică zone mai largi, iar panoul și exporturile includ nivelul, sursa, anul și licența. Cele 18 puncte inițial necunoscute rămân marcate ca localizare neconfirmată, chiar dacă regiunea lor de referință este afișată.
+
+Harta încarcă registrul progresiv și afișează indicatorul „se încarcă” până la primirea tuturor paginilor. Sunt desenate doar contururile care intersectează zona vizibilă, cu o margine suplimentară; la scări largi, Leaflet simplifică afișarea liniilor. Geometria originală rămâne neschimbată pentru detalii, editare și export. Mișcarea manuală a hărții în timpul încărcării este păstrată.
+
+Butonul **Etichete** afișează de la nivelul de zoom 10 valorile de recensământ Roma și numărul antreprenorilor vizibili pentru fiecare comunitate. Valorile lipsă sunt afișate ca N/D; numărul antreprenorilor reflectă numai înregistrările accesibile și filtrele aplicate. În analiză, sumele demografice reprezintă valorile raportate în sursă, pot include localități suprapuse și sunt însoțite de acoperirea datelor.
+
+Pentru compararea performanței, folosiți `npm run build` și `npm run start` cu același set de date și aceeași dimensiune a ferestrei. În instrumentele browserului, comparați timpul până la prima pagină de date și până la ultima, numărul și dimensiunea cererilor, apoi înregistrați cadrele și sarcinile lungi în timpul aceleiași secvențe de deplasare și zoom. Repetați cu cache rece și cald; timpii serviciului de date și ai tile-urilor trebuie analizați separat de procesarea hărții.
 
 Surse, licențe și pașii opționali de regenerare: [BOUNDARY_SOURCES.md](src/data/BOUNDARY_SOURCES.md).
 

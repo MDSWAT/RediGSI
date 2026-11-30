@@ -1,8 +1,10 @@
 "use client";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import L from "leaflet";
 import {
   CircleMarker,
+  Marker,
   Popup,
   Tooltip,
   useMap,
@@ -17,8 +19,31 @@ interface Props<T extends ClusterPoint> {
   radius?: number;
   pointColor?: (point: T) => string;
   label: (point: T) => string;
+  informationLabel?: (point: T) => ReactNode;
   popup: (point: T) => ReactNode;
   onSelect?: (point: T) => void;
+  photoSrc?: (point: T) => string | undefined;
+  pin?: boolean;
+}
+function PhotoMarker({ lat, lng, src, children }: { lat: number; lng: number; src: string; children: ReactNode }) {
+  const icon = useMemo(() => L.divIcon({
+    className: "entrepreneur-photo-icon",
+    iconSize: [36, 44],
+    iconAnchor: [18, 42],
+    popupAnchor: [0, -40],
+    html: `<span class="entrepreneur-photo-pin"><img src="${src.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!)}" alt="" referrerpolicy="no-referrer"></span>`,
+  }), [src]);
+  return (
+    <Marker position={[lat, lng]} icon={icon} eventHandlers={{
+      add: (event) => {
+        const image = (event.target as L.Marker).getElement()?.querySelector("img");
+        if (!image) return;
+        const loaded = () => { if (image.naturalWidth) image.classList.add("loaded"); };
+        image.addEventListener("load", loaded, { once: true });
+        if (image.complete) loaded();
+      },
+    }}>{children}</Marker>
+  );
 }
 function ClusterMembers<T extends ClusterPoint>({
   count,
@@ -80,10 +105,10 @@ function ClusterMembers<T extends ClusterPoint>({
 }
 
 // Popup portals otherwise build hidden details for every marker during every map render.
-function DeferredPopup({ children }: { children: () => ReactNode }) {
+function DeferredPopup({ children, offset }: { children: () => ReactNode; offset?: L.PointExpression }) {
   const [open, setOpen] = useState(false);
   const events = useMemo(() => ({ add: () => setOpen(true), remove: () => setOpen(false) }), []);
-  return <Popup eventHandlers={events}>{open ? children() : null}</Popup>;
+  return <Popup eventHandlers={events} {...(offset ? { offset } : {})}>{open ? children() : null}</Popup>;
 }
 export default function PointClusterLayer<T extends ClusterPoint>({
   points,
@@ -92,8 +117,11 @@ export default function PointClusterLayer<T extends ClusterPoint>({
   radius = 5,
   pointColor,
   label,
+  informationLabel,
   popup,
   onSelect,
+  photoSrc,
+  pin = false,
 }: Props<T>) {
   const map = useMap();
   const index = useMemo(() => createPointIndex(points), [points]);
@@ -123,7 +151,7 @@ export default function PointClusterLayer<T extends ClusterPoint>({
       })), [enabled, index, viewport, points]);
   return (
     <>
-      {nodes.map((node) => {
+      {nodes.map((node, nodeIndex) => {
         const properties = node.properties;
         if ("cluster" in properties && properties.cluster) {
           const c = properties as ClusterProperties;
@@ -182,20 +210,36 @@ export default function PointClusterLayer<T extends ClusterPoint>({
         }
         const p = byId.get((properties as { id: string }).id);
         if (!p) return null;
+        const photo = viewport.zoom >= 12 && nodeIndex < 80 ? photoSrc?.(p) : undefined;
+        if (photo) return (
+          <PhotoMarker key={p.id} lat={p.lat} lng={p.lng} src={photo}>
+            <DeferredPopup>{() => popup(p)}</DeferredPopup>
+          </PhotoMarker>
+        );
+        const pointRadius = pin ? 13 : radius;
+        const center = pin
+          ? map.layerPointToLatLng(map.latLngToLayerPoint([p.lat, p.lng]).subtract([0, pointRadius]))
+          : L.latLng(p.lat, p.lng);
         return (
           <CircleMarker
             key={p.id}
-            center={[p.lat, p.lng]}
-            radius={radius}
+            center={center}
+            radius={pointRadius}
             pathOptions={{
               color: "#fff",
               weight: 1.5,
               fillColor: pointColor?.(p) ?? color,
               fillOpacity: 0.9,
+              className: pin ? "entrepreneur-pin" : undefined,
             }}
             eventHandlers={{ click: () => onSelect?.(p) }}
           >
-            <DeferredPopup>{() => popup(p)}</DeferredPopup>
+            {informationLabel && viewport.zoom >= 10 && (
+              <Tooltip permanent direction="top" className="community-map-label" offset={[0, -6]}>
+                {informationLabel(p)}
+              </Tooltip>
+            )}
+            <DeferredPopup offset={pin ? [0, -pointRadius] : undefined}>{() => popup(p)}</DeferredPopup>
           </CircleMarker>
         );
       })}

@@ -2,7 +2,7 @@
 import PointClusterLayer from "./PointClusterLayer";
 import type { GeometryEditRequest } from "./GeometryEditLayer";
 import dynamic from "next/dynamic";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import {
   MapContainer,
   TileLayer,
@@ -19,6 +19,8 @@ import type { Feature, FeatureCollection, Geometry } from "geojson";
 import "leaflet/dist/leaflet.css";
 import type {} from "@geoman-io/leaflet-geoman-free";
 import { geometryBounds } from "@/lib/geometryBounds";
+import { createViewportIndex } from "@/lib/mapViewport";
+import { romaCensusPopulation } from "@/lib/demographics";
 
 import type { Community, DB } from "@/lib/types";
 import {
@@ -54,12 +56,16 @@ interface Props {
   proposalMode?: boolean;
   previewGeometry?: Geometry;
   db: DB;
+  loading: boolean;
+  showLabels: boolean;
   selectedId?: string;
   focus?: Focus;
   drawRequest?: { shape: DrawShape; nonce: number };
   overlap?: OverlapRow[];
   onCreateShape: (geometry: Geometry) => void;
   onSelectCommunity: (id: string) => void;
+  placementId?: string;
+  onPlaceEntrepreneur?: (id: string, lat: number, lng: number) => void;
 }
 
 const esc = (s: unknown) =>
@@ -72,14 +78,14 @@ const esc = (s: unknown) =>
   );
 
 const COLORS = {
-  validat: "#206457",
-  propus: "#f07400",
-  de_validat: "#f2853a",
+  validat: "#336e63",
+  propus: "#bf661c",
+  de_validat: "#ca7e31",
   sub_prag: "#64748b",
-  selected: "#193c34",
+  selected: "#4338ca",
   mixed: "#9c9ca6",
-  entrepreneur: "#397ca5",
-  client: "#b85b43",
+  entrepreneur: "#386d9b",
+  client: "#a95068",
   both: "#16a34a",
   clientsOnly: "#ea580c",
   communitiesOnly: "#64748b",
@@ -101,33 +107,162 @@ function FocusControl({ focus }: { focus?: Focus }) {
   return null;
 }
 
-function DataExtent({ communities }: { communities: Community[] }) {
-  const map = useMap();
+function EntrepreneurPlacement({ id, onPlace }: {
+  id?: string;
+  onPlace?: (id: string, lat: number, lng: number) => void;
+}) {
+  const map = useMapEvents({
+    click: (event) => {
+      if (id && onPlace) {
+        const point = event.latlng.wrap();
+        onPlace(id, point.lat, point.lng);
+      }
+    },
+  });
   useEffect(() => {
+    const container = map.getContainer();
+    container.classList.toggle("entrepreneur-placement-mode", !!id);
+    if (!id || !onPlace) return () => container.classList.remove("entrepreneur-placement-mode");
+    const dragover = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes("application/x-redi-entrepreneur")) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+      }
+    };
+    const drop = (event: DragEvent) => {
+      if (event.dataTransfer?.getData("application/x-redi-entrepreneur") !== id) return;
+      event.preventDefault();
+      const point = map.mouseEventToLatLng(event).wrap();
+      onPlace(id, point.lat, point.lng);
+    };
+    container.addEventListener("dragover", dragover);
+    container.addEventListener("drop", drop);
+    return () => {
+      container.classList.remove("entrepreneur-placement-mode");
+      container.removeEventListener("dragover", dragover);
+      container.removeEventListener("drop", drop);
+    };
+  }, [map, id, onPlace]);
+  return null;
+}
+
+function DataExtent({ communities, loading, focus }: { communities: Community[]; loading: boolean; focus?: Focus }) {
+  const interacted = useRef(false);
+  const fitted = useRef(false);
+  const map = useMapEvents({
+    dragstart: () => { interacted.current = true; },
+    zoomstart: () => { interacted.current = true; },
+  });
+  useEffect(() => {
+    if (loading || fitted.current || interacted.current || focus) return;
     const bounds = L.latLngBounds([]);
     for (const community of communities) {
       if (!community.geometry) continue;
       const extent = geometryBounds(community.geometry);
       if (extent) bounds.extend(extent);
     }
-    if (bounds.isValid())
+    if (bounds.isValid()) {
+      fitted.current = true;
       map.fitBounds(bounds, { padding: [35, 35], maxZoom: 11, animate: false });
-  }, [map, communities]);
+    }
+  }, [map, communities, loading, focus]);
   return null;
 }
 
-// React Leaflet treats GeoJSON data as immutable. Replace its contents only when community
-// data changes; updates to clients/entrepreneurs must not recreate every administrative outline.
-function CommunityGeoJSON({ data, ...props }: ComponentProps<typeof GeoJSON>) {
+const emptyFeatures: FeatureCollection = { type: "FeatureCollection", features: [] };
+
+// Keep existing Leaflet layers when pages arrive or the viewport changes.
+function CommunityGeoJSON({
+  data,
+  recordsById,
+  style,
+  informationLabel,
+  ...props
+}: ComponentProps<typeof GeoJSON> & {
+  data: FeatureCollection;
+  recordsById: Map<string, Community>;
+  informationLabel?: (records: Community[]) => ReactNode;
+}) {
+  const map = useMap();
+  const viewportBounds = () => {
+    const bounds = map.getBounds().pad(0.25);
+    return [[bounds.getSouth(), bounds.getWest()], [bounds.getNorth(), bounds.getEast()]] as [[number, number], [number, number]];
+  };
+  const [viewport, setViewport] = useState(viewportBounds);
+  useMapEvents({ moveend: () => setViewport(viewportBounds()) });
+  const index = useMemo(
+    () => createViewportIndex(data.features.filter((f) => f.geometry), (f) => f.geometry),
+    [data],
+  );
+  const visible = useMemo(() => index.query(viewport), [index, viewport]);
   const layer = useRef<L.GeoJSON>(null);
-  const previousData = useRef(data);
+  const layers = useRef(new Map<string, { layer: L.GeoJSON; geometry: Geometry; records: (Community | undefined)[] }>());
+  const previousStyle = useRef(style);
   useEffect(() => {
-    if (!layer.current || previousData.current === data) return;
-    previousData.current = data;
-    Object.assign(layer.current.options, props);
-    layer.current.clearLayers().addData(data);
-  }, [data, props]);
-  return <GeoJSON {...props} ref={layer} data={data} />;
+    const parent = layer.current;
+    if (!parent) return;
+    Object.assign(parent.options, props, { style });
+    const wanted = new Set(visible.map((f) => String(f.id)));
+    let orderChanged = false;
+    for (const [id, entry] of layers.current) {
+      if (!wanted.has(id)) {
+        parent.removeLayer(entry.layer);
+        layers.current.delete(id);
+        orderChanged = true;
+      }
+    }
+    for (const feature of visible) {
+      const id = String(feature.id);
+      const records = (feature.properties?.ids ?? []).map((recordId: string) => recordsById.get(recordId));
+      const existing = layers.current.get(id);
+      if (existing && existing.geometry === feature.geometry &&
+        existing.records.length === records.length &&
+        existing.records.every((record, i) => record === records[i])) continue;
+      if (existing) parent.removeLayer(existing.layer);
+      const child = L.geoJSON(feature, parent.options);
+      parent.addLayer(child);
+      layers.current.set(id, { layer: child, geometry: feature.geometry, records });
+      orderChanged = true;
+    }
+    if (style && previousStyle.current !== style) {
+      for (const entry of layers.current.values()) entry.layer.setStyle(style);
+    }
+    previousStyle.current = style;
+    if (orderChanged) {
+      const bringForward = (child: L.Layer) => {
+        if (child instanceof L.LayerGroup) child.eachLayer(bringForward);
+        else if (child instanceof L.Path) child.bringToFront();
+      };
+      for (const feature of visible) {
+        layers.current.get(String(feature.id))?.layer.eachLayer(bringForward);
+      }
+    }
+  }, [visible, recordsById, props, style]);
+  return (
+    <>
+      <GeoJSON {...props} ref={layer} data={emptyFeatures} />
+      {informationLabel && map.getZoom() >= 10 && visible.map((feature) => {
+        const bounds = geometryBounds(feature.geometry);
+        const records = (feature.properties?.ids ?? [])
+          .map((id: string) => recordsById.get(id))
+          .filter((record: Community | undefined): record is Community => !!record);
+        if (!bounds || !records.length) return null;
+        return (
+          <CircleMarker
+            key={`label-${String(feature.id)}`}
+            center={[(bounds[0][0] + bounds[1][0]) / 2, (bounds[0][1] + bounds[1][1]) / 2]}
+            radius={0}
+            interactive={false}
+            pathOptions={{ opacity: 0, fillOpacity: 0 }}
+          >
+            <Tooltip permanent direction="center" className="community-map-label">
+              {informationLabel(records)}
+            </Tooltip>
+          </CircleMarker>
+        );
+      })}
+    </>
+  );
 }
 
 const TOOLTIP_FIELDS = [
@@ -204,9 +339,43 @@ function hatchTile(color: string) {
   }
   return tile;
 }
-type CanvasInternals = { _fillStroke(ctx: CanvasRenderingContext2D, layer: L.Path): void };
+type CanvasCircle = L.CircleMarker & {
+  _point: L.Point;
+  _radius: number;
+  _empty(): boolean;
+};
+type CanvasInternals = {
+  _ctx: CanvasRenderingContext2D;
+  _drawing: boolean;
+  _fillStroke(ctx: CanvasRenderingContext2D, layer: L.Path): void;
+  _updateCircle(layer: CanvasCircle): void;
+};
 const baseFillStroke = (L.Canvas.prototype as unknown as CanvasInternals)._fillStroke;
+const baseUpdateCircle = (L.Canvas.prototype as unknown as CanvasInternals)._updateCircle;
 const HatchCanvas = L.Canvas.extend({
+  _updateCircle(this: L.Canvas, layer: CanvasCircle) {
+    if (layer.options.className !== "entrepreneur-pin")
+      return baseUpdateCircle.call(this, layer);
+    const canvas = this as unknown as CanvasInternals;
+    if (!canvas._drawing || layer._empty()) return;
+    const ctx = canvas._ctx;
+    const { x, y } = layer._point;
+    const r = layer._radius;
+    ctx.beginPath();
+    ctx.moveTo(x, y + r);
+    ctx.bezierCurveTo(x - r * 0.2, y + r * 0.7, x - r * 0.75, y + r * 0.2, x - r * 0.75, y - r * 0.25);
+    ctx.bezierCurveTo(x - r * 0.75, y - r * 1.25, x + r * 0.75, y - r * 1.25, x + r * 0.75, y - r * 0.25);
+    ctx.bezierCurveTo(x + r * 0.75, y + r * 0.2, x + r * 0.2, y + r * 0.7, x, y + r);
+    ctx.closePath();
+    canvas._fillStroke(ctx, layer);
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "#fff";
+    ctx.beginPath();
+    ctx.arc(x, y - r * 0.25, r * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  },
   _fillStroke(this: L.Canvas, ctx: CanvasRenderingContext2D, layer: L.Path) {
     const options = layer.options;
     const tone = typeof options.fillColor === "string" && options.fillColor.match(/^url\(#hatch-(\w+)\)$/)?.[1];
@@ -288,7 +457,7 @@ function MapView(props: Props) {
         db.communities.filter((c) => c.geometry?.type !== "Point"),
       ).map((group) => ({
         type: "Feature",
-        id: group[0].boundary?.id ?? group[0].id,
+        id: group[0].boundary ? `boundary:${group[0].boundary.id}` : `community:${group[0].id}`,
         geometry: group[0].geometry!,
         properties: { ids: group.map((c) => c.id) },
       })),
@@ -300,6 +469,20 @@ function MapView(props: Props) {
     [db.communities],
   );
   const communityName = (id?: string) => (id ? byId.get(id)?.name : undefined);
+  const informationLabel = (records: Community[]) => (
+    <div>
+      {records.map((record) => {
+        const roma = romaCensusPopulation(record);
+        return (
+          <div key={record.id}>
+            <strong>{record.name}</strong>
+            <span>Romi recensământ: {roma === undefined ? "N/D" : roma.toLocaleString("ro-RO")}</span>
+            <span>Antreprenori vizibili: {(entrepreneurCount.get(record.id) ?? 0).toLocaleString("ro-RO")}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
 
   const communityStyle = useCallback(
     (f?: Feature) => {
@@ -321,6 +504,7 @@ function MapView(props: Props) {
         color: COLORS[tone],
         fillColor: hatch ? `url(#hatch-${tone})` : COLORS[tone],
         weight: sel ? 3.5 * Math.max(stroke, 0.7) : 1.5 * stroke,
+        smoothFactor: zoom <= 7 ? 1.5 : 1,
         opacity: sel ? 0.95 : 0.45 + 0.5 * stroke,
         fillOpacity: sel
           ? hatch
@@ -438,6 +622,7 @@ function MapView(props: Props) {
                 p.id === selectedId ? COLORS.selected : COLORS[p.status]
               }
               label={(p) => p.name}
+              informationLabel={props.showLabels ? (p) => informationLabel([p]) : undefined}
               onSelect={(p) => onSelect.current(p.id)}
               popup={(p) => (
                 <div
@@ -449,6 +634,8 @@ function MapView(props: Props) {
             />
             <CommunityGeoJSON
               data={communityFC}
+              recordsById={byId}
+              informationLabel={props.showLabels ? informationLabel : undefined}
               pmIgnore
               attribution='Contururi: <a href="https://www.geoboundaries.org/">geoBoundaries</a> · Localizări: <a href="https://www.geonames.org/">GeoNames CC BY 4.0</a>'
               // Restyled in place when the selection changes, without rebuilding every outline.
@@ -487,7 +674,7 @@ function MapView(props: Props) {
                   layer.on("mouseover", () => {
                     if (!selected())
                       layer.setStyle({
-                        weight: 3 * Math.max(stroke, 0.7),
+                        weight: 3 * Math.max(styleRef.current(f).weight / 1.5, 0.7),
                         fillOpacity: String(layer.options.fillColor).startsWith("url(") ? 0.9 : 0.3,
                       });
                   });
@@ -525,13 +712,26 @@ function MapView(props: Props) {
               enabled={props.clusterPoints !== false}
               color={COLORS.entrepreneur}
               radius={6}
+              pin
               label={(e) => e.business ?? e.name}
+              photoSrc={(e) => e.photoUpdatedAt
+                ? `/api/entrepreneur-photo?id=${encodeURIComponent(e.id)}&v=${encodeURIComponent(e.photoUpdatedAt)}`
+                : undefined}
               popup={(e) => (
                 <div className="pop">
+                  {e.photoUpdatedAt && (
+                    /* The popup is mounted only on demand. */
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img className="entrepreneur-popup-photo" alt={`Fotografie: ${e.name}`}
+                      referrerPolicy="no-referrer"
+                      src={`/api/entrepreneur-photo?id=${encodeURIComponent(e.id)}&v=${encodeURIComponent(e.photoUpdatedAt)}`}
+                      onError={(event) => { event.currentTarget.hidden = true; }} />
+                  )}
                   <strong>{e.name}</strong>
                   {e.business && <div>{e.business}</div>}
                   {e.sector && <div>Domeniu: {e.sector}</div>}
                   {e.address && <div>{e.address}</div>}
+                  {e.approx && <div className="muted">Poziție orientativă, nu adresă exactă</div>}
                   <div>
                     {[e.locality, e.county, e.country]
                       .filter(Boolean)
@@ -654,7 +854,8 @@ function MapView(props: Props) {
           proposalMode={props.proposalMode}
         />
       )}
-      <DataExtent communities={db.communities} />
+      <EntrepreneurPlacement id={props.placementId} onPlace={props.onPlaceEntrepreneur} />
+      <DataExtent communities={db.communities} loading={props.loading} focus={props.focus} />
       <FocusControl focus={props.focus} />
     </MapContainer>
   );

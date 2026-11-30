@@ -53,6 +53,8 @@ export default function CommunityForm({
     status: existing?.status ?? ("propus" as CommunityStatus),
     siruta: existing?.siruta ?? suggestion?.siruta ?? "",
     locality: existing?.locality ?? suggestion?.name ?? "",
+    municipality: existing?.municipality ?? "",
+    region: existing?.region ?? "",
     county: existing?.county ?? suggestion?.county ?? "",
     country: existing?.country ?? suggestion?.country ?? "RO",
     population: existing?.population?.toString() ?? "",
@@ -96,7 +98,19 @@ export default function CommunityForm({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!f.name.trim()) return;
+    if (!f.name.trim() || !f.country.trim()) {
+      setError("Completați numele și țara.");
+      return;
+    }
+    if (f.siruta.trim() && !normSiruta(f.siruta)) {
+      setError("Introduceți un cod SIRUTA valid.");
+      return;
+    }
+    const population = parseNum(f.population);
+    if (f.population.trim() && (population === undefined || population < 0)) {
+      setError("Introduceți o populație validă, mai mare sau egală cu zero.");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -111,9 +125,11 @@ export default function CommunityForm({
         boundary: existing?.boundary,
         siruta: normSiruta(f.siruta),
         locality: f.locality.trim() || undefined,
+        municipality: f.municipality.trim() || undefined,
+        region: f.region.trim() || undefined,
         county: f.county.trim() || undefined,
         country: normCountry(f.country),
-        population: parseNum(f.population),
+        population,
         notes: f.notes.trim() || undefined,
         extra: existing?.extra,
         createdAt: existing?.createdAt,
@@ -126,7 +142,7 @@ export default function CommunityForm({
   };
 
   return (
-    <Dialog labelledBy="community-dialog-title" onClose={onCancel}>
+    <Dialog labelledBy="community-dialog-title" onClose={() => { if (!saving) onCancel(); }}>
       <form
         className="modal"
         onClick={(e) => e.stopPropagation()}
@@ -198,10 +214,18 @@ export default function CommunityForm({
             />
           </label>
           <label>
-            Țară
-            <input value={f.country} onChange={set("country")} maxLength={40} />
+            Țară *
+            <input required value={f.country} onChange={set("country")} maxLength={40} />
           </label>
         </div>
+        <label>
+          Regiune
+          <input value={f.region} onChange={set("region")} />
+        </label>
+        <label>
+          Municipiu
+          <input value={f.municipality} onChange={set("municipality")} />
+        </label>
         <div className="row">
           <label>
             Localitate
@@ -234,7 +258,7 @@ export default function CommunityForm({
           </p>
         )}
         <div className="actions">
-          <button type="button" onClick={onCancel}>
+          <button type="button" disabled={saving} onClick={onCancel}>
             Renunță
           </button>
           <button

@@ -29,7 +29,7 @@ export function communityRows(db: DB): Flat[] {
       id: c.id, nume: c.name, tip: c.kind, status: c.status, sursa: c.source,
       siruta: c.siruta, localitate: c.locality, judet: c.county, tara: c.country,
       lat: ctr ? +ctr.lat.toFixed(7) : undefined, lng: ctr ? +ctr.lng.toFixed(7) : undefined, tip_geometrie: c.geometry?.type,
-      wkt: c.geometry ? toWKT(c.geometry) : undefined, precizie: c.locationAccuracy, contur: c.boundary?.name, nivel_contur: c.boundary?.scope, an_contur: c.boundary?.year, sursa_contur: c.boundary?.sourceURL, licenta_contur: c.boundary?.license, populatie: c.population, observatii: c.notes,
+      wkt: c.geometry ? toWKT(c.geometry) : undefined, precizie: c.locationAccuracy, contur: c.boundary?.name, nivel_contur: c.boundary?.scope, an_contur: c.boundary?.year, sursa_contur: c.boundary?.sourceURL, licenta_contur: c.boundary?.license, populatie: c.population ?? undefined, observatii: c.notes,
       contur_administrativ: c.boundary ? JSON.stringify(c.boundary) : undefined,
       antreprenori: db.entrepreneurs.filter((e) => e.communityId === c.id).length,
     });

@@ -139,7 +139,10 @@ export function useStore() {
         items,
       });
       const byId = new Map(res.items.map((r) => [r.id, r]));
-      apply(c, (l) => l.map((r) => byId.get(r.id) ?? r));
+      apply(c, (l) => l.map((r) => {
+        const updated = byId.get(r.id);
+        return updated ? { ...r, ...updated } : r;
+      }));
     },
     [],
   );
@@ -160,7 +163,12 @@ export function useStore() {
     [],
   );
 
-  return { db, loading, error, version, reload, add, update, remove };
+  const setEntrepreneurPhoto = useCallback((id: string, revision: string | null) => {
+    apply("entrepreneurs", (list) => list.map((r) =>
+      r.id === id ? { ...r, photoUpdatedAt: revision } : r));
+  }, []);
+
+  return { db, loading, error, version, reload, add, update, remove, setEntrepreneurPhoto };
 }
 
 export type Store = ReturnType<typeof useStore>;

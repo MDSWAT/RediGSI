@@ -10,6 +10,9 @@ const Component = load(
 const { EMPTY_FILTERS, filterWorkspace, filterRows } = load(
   new URL("../src/lib/workspaceFilters.ts", import.meta.url),
 );
+const { demographicTotals } = load(
+  new URL("../src/lib/demographics.ts", import.meta.url),
+);
 const db = {
   communities: [
     {
@@ -61,6 +64,17 @@ test("territorial analytics ignores hidden map search while all visible filters 
   assert.match(html, /Comunități vizibile<\/dt><dd>2<\/dd>/);
   assert.match(html, /De verificat<\/dt><dd>1<\/dd>/);
   assert.match(html, /1 antreprenori · 1 clienți · 1 parteneri/);
+});
+test("demographic totals use reported counts and distinguish missing or invalid values from zero", () => {
+  const result = demographicTotals([
+    { extra: { "Pop. totala": "101,963", "Romi recens.": "1.200" } },
+    { extra: { "Pop. totala": "0", "Romi recens.": "" } },
+    { extra: { "Pop. totala": "N/D", "Romi recens.": "unknown" } },
+  ]);
+  assert.equal(result.population, 101963);
+  assert.equal(result.populationRecords, 2);
+  assert.equal(result.roma, 1200);
+  assert.equal(result.romaRecords, 1);
 });
 test("map, analytics and authorized export share geography and entity filters without widening input access", () => {
   const filters = {

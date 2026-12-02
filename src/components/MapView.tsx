@@ -82,7 +82,7 @@ const COLORS = {
   propus: "#bf661c",
   de_validat: "#ca7e31",
   sub_prag: "#64748b",
-  selected: "#4338ca",
+  selected: "#1d4ed8",
   mixed: "#9c9ca6",
   entrepreneur: "#386d9b",
   client: "#a95068",

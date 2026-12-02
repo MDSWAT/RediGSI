@@ -1,6 +1,28 @@
 import type { CSSProperties } from "react";
 
-export type IconName = "map" | "people" | "briefcase" | "overlap" | "hatch" | "data" | "upload" | "fit" | "search" | "point" | "line" | "polygon" | "rectangle" | "arrow" | "plus" | "menu" | "close";
+export type IconName =
+  | "map"
+  | "people"
+  | "briefcase"
+  | "overlap"
+  | "hatch"
+  | "data"
+  | "upload"
+  | "fit"
+  | "search"
+  | "point"
+  | "line"
+  | "polygon"
+  | "rectangle"
+  | "arrow"
+  | "plus"
+  | "menu"
+  | "close"
+  | "chevron"
+  | "filter"
+  | "spark"
+  | "shield"
+  | "external";
 
 const paths: Record<IconName, string> = {
   menu: "M4 6h16M4 12h16M4 18h16",
@@ -20,7 +42,40 @@ const paths: Record<IconName, string> = {
   polygon: "m4 8 9-5 8 9-7 9L3 17 4 8Z",
   rectangle: "M3 5h18v14H3V5Z",
   arrow: "M4 12h16m-6-6 6 6-6 6",
+  chevron: "m6 9 6 6 6-6",
+  filter: "M4 6h16M7 12h10m-6 6h2",
+  spark: "M3 3v18h18M7 14l4-4 4 3 5-6",
+  shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z",
+  external: "M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
 };
+
+export function BrandLogo({ size = 22 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle
+        cx="11"
+        cy="12"
+        r="7.25"
+        stroke="currentColor"
+        strokeWidth="2"
+      />
+      <path
+        d="M11 4.75A7.25 7.25 0 0 1 18.25 12"
+        stroke="#2563eb"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+      <circle cx="11" cy="12" r="2.4" fill="#2563eb" />
+      <circle cx="18.5" cy="6.5" r="2" fill="currentColor" />
+    </svg>
+  );
+}
 
 export default function Icon({ name, size = 20, style }: { name: IconName; size?: number; style?: CSSProperties }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={style}><path d={paths[name]} /></svg>;

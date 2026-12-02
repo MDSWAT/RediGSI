@@ -138,6 +138,7 @@ export default function AdministrationWorkspace({
   };
   return (
     <section className="module-workspace">
+      <div className="crm-container">
       <div className="module-title">
         <div>
           <h2>Administrare</h2>
@@ -799,6 +800,7 @@ export default function AdministrationWorkspace({
           )}
         </>
       )}
+      </div>
     </section>
   );
 }

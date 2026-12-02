@@ -7,16 +7,20 @@ import {
   FILTER_KEYS,
   type WorkspaceFilters,
 } from "@/lib/workspaceFilters";
+import Icon from "./Icon";
+
 function WorkspaceFilterPanel({
   db,
   filters,
   onChange,
   expanded = false,
+  embedded = false,
 }: {
   db: DB;
   filters: WorkspaceFilters;
   onChange: (f: WorkspaceFilters) => void;
   expanded?: boolean;
+  embedded?: boolean;
 }) {
   const values = useMemo(() => {
     const all = [...db.communities, ...db.entrepreneurs, ...db.clients];
@@ -53,11 +57,9 @@ function WorkspaceFilterPanel({
       ["country", "county", "municipality"].includes(k) || values[k].length > 0,
   );
   const active = FILTER_KEYS.filter((k) => filters[k]).length;
-  return (
-    <details className="workspace-filters" open={expanded || undefined}>
-      <summary>
-        Filtre geografice și de date{active ? ` · ${active} active` : ""}
-      </summary>
+
+  const content = (
+    <div className="workspace-filter-body">
       <div className="workspace-filter-grid">
         {visible.map((k) => (
           <label key={k}>
@@ -84,15 +86,27 @@ function WorkspaceFilterPanel({
           </label>
         ))}
       </div>
-      <p className="muted small">
-        Anul și partenerul filtrează clienții; domeniul filtrează antreprenorii.
-        Comunitățile respectă selecția geografică.
-      </p>
       {active > 0 && (
-        <button type="button" onClick={() => onChange({ ...EMPTY_FILTERS })}>
-          Resetează filtrele comune
-        </button>
+        <div className="workspace-filter-footer">
+          <button type="button" onClick={() => onChange({ ...EMPTY_FILTERS })}>
+            Resetează filtrele comune
+          </button>
+        </div>
       )}
+    </div>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <details className="workspace-filters" open={expanded || undefined}>
+      <summary>
+        <Icon name="filter" size={15} />
+        <span>Filtre</span>
+        {active > 0 && <span className="filter-badge">{active}</span>}
+        <Icon name="chevron" size={14} />
+      </summary>
+      {content}
     </details>
   );
 }

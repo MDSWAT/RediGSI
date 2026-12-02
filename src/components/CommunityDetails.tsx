@@ -2,6 +2,7 @@ import { BOUNDARY_SCOPE_LABELS } from "@/lib/boundaries";
 import { ACCURACY_LABELS } from "@/lib/geocoding";
 import { center } from "@/lib/geo";
 import type { Community } from "@/lib/types";
+import Icon from "./Icon";
 
 export default function CommunityDetails({
   community: c,
@@ -9,6 +10,12 @@ export default function CommunityDetails({
   community: Community;
 }) {
   const point = c.geometry ? center(c.geometry) : null;
+  const extraEntries = c.extra
+    ? Object.entries(c.extra).filter(([k]) => !k.startsWith("_"))
+    : [];
+  const hasProperties =
+    !!c.classification || c.population != null || extraEntries.length > 0;
+
   return (
     <section className="community-details" aria-label={`Detalii ${c.name}`}>
       {c.boundary && (
@@ -24,25 +31,25 @@ export default function CommunityDetails({
             {!c.boundary.referencePoint &&
               " Poziția exactă a localității rămâne neconfirmată."}
           </p>
-          <p>
-            {c.boundary.level} · an sursă: {c.boundary.year}
+          <p className="boundary-meta">
+            {c.boundary.level} · an sursă: {c.boundary.year} · {c.boundary.source}
           </p>
-          <p>{c.boundary.source}</p>
-          <a href={c.boundary.sourceURL} target="_blank" rel="noreferrer">
-            Datele conturului
-          </a>
-          {" · "}
-          <a
-            href={
-              c.boundary.licenseURL.startsWith("https://")
-                ? c.boundary.licenseURL
-                : "https://www.geoboundaries.org/api.html"
-            }
-            target="_blank"
-            rel="noreferrer"
-          >
-            {c.boundary.license}
-          </a>
+          <div className="detail-links">
+            <a href={c.boundary.sourceURL} target="_blank" rel="noreferrer">
+              Datele conturului <Icon name="external" size={12} />
+            </a>
+            <a
+              href={
+                c.boundary.licenseURL.startsWith("https://")
+                  ? c.boundary.licenseURL
+                  : "https://www.geoboundaries.org/api.html"
+              }
+              target="_blank"
+              rel="noreferrer"
+            >
+              {c.boundary.license} <Icon name="external" size={12} />
+            </a>
+          </div>
         </div>
       )}
       {!c.boundary && c.locationAccuracy && (
@@ -64,54 +71,64 @@ export default function CommunityDetails({
           conturul original rămâne în istoric.
         </p>
       )}
-      {c.classification && <p>Clasificare: {c.classification}</p>}
+      {hasProperties && (
+        <dl className="crm-property-list">
+          {c.classification && (
+            <div>
+              <dt>Clasificare</dt>
+              <dd>{c.classification}</dd>
+            </div>
+          )}
+          {c.population != null && (
+            <div>
+              <dt>Populație estimată</dt>
+              <dd>{c.population.toLocaleString("ro-RO")}</dd>
+            </div>
+          )}
+          {extraEntries.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v || "—"}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {c.notes && <p className="crm-note-box">{c.notes}</p>}
       {point && (
-        <div className="btn-row">
+        <div className="detail-links">
           <a
+            className="pill-link"
             href={`https://www.google.com/maps/dir/?api=1&destination=${point.lat},${point.lng}`}
             target="_blank"
             rel="noreferrer"
           >
-            Google Maps
+            Google Maps <Icon name="external" size={12} />
           </a>
           <a
+            className="pill-link"
             href={`https://waze.com/ul?ll=${point.lat},${point.lng}&navigate=yes`}
             target="_blank"
             rel="noreferrer"
           >
-            Waze
+            Waze <Icon name="external" size={12} />
           </a>
         </div>
       )}
-      {c.population != null && (
-        <p>Populație estimată: {c.population.toLocaleString("ro-RO")}</p>
-      )}
-      {c.notes && <p>{c.notes}</p>}
-      {!!c.extra && (
-        <dl>
-          {Object.entries(c.extra)
-            .filter(([k]) => !k.startsWith("_"))
-            .map(([k, v]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v || "—"}</dd>
-              </div>
-            ))}
-        </dl>
-      )}
       {c.extra?._sourceSheet && (
-        <p className="small muted">
+        <p className="small muted provenance-line">
           Sursă: {c.extra._sourceSheet}.html · rând {c.extra._sourceRow}.
           Cifrele din recensământ și estimările alternative nu se adună.
         </p>
       )}
       {c.extra?._geonamesId && (
         <a
+          className="geonames-link"
           href={`https://www.geonames.org/${encodeURIComponent(c.extra._geonamesId)}`}
           target="_blank"
           rel="noreferrer"
         >
-          Verifică localizarea în GeoNames · CC BY 4.0
+          Verifică localizarea în GeoNames · CC BY 4.0{" "}
+          <Icon name="external" size={12} />
         </a>
       )}
     </section>

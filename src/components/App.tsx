@@ -20,7 +20,7 @@ import { filterWorkspace, type WorkspaceFilters } from "@/lib/workspaceFilters";
 import type { GeometryEditRequest } from "./GeometryEditLayer";
 import CommunityDetails from "./CommunityDetails";
 import { BOUNDARY_SCOPE_LABELS, groupBoundaryRecords } from "@/lib/boundaries";
-import Icon, { type IconName } from "./Icon";
+import Icon, { BrandLogo, type IconName } from "./Icon";
 import type { ImportedCountrySummary } from "@/lib/countrySummary";
 import {
   PUBLIC_ACCESS,
@@ -71,12 +71,12 @@ const MODULES: {
   tab: Tab;
 }[] = [
   { id: "map", label: "Hartă", icon: "map", tab: "communities" },
-  { id: "analytics", label: "Analiză", icon: "overlap", tab: "dashboard" },
+  { id: "analytics", label: "Analiză", icon: "spark", tab: "dashboard" },
   { id: "data", label: "Date", icon: "data", tab: "data" },
   {
     id: "administration",
     label: "Administrare",
-    icon: "people",
+    icon: "shield",
     tab: "administration",
   },
 ];
@@ -525,6 +525,12 @@ export default function App({
     setTab("communities");
     setPanelOpen(true);
   }, []);
+  useEffect(() => {
+    if (!selectedId || tab !== "communities") return;
+    document
+      .querySelector(".list li.selected")
+      ?.scrollIntoView({ block: "nearest" });
+  }, [selectedId, tab, communityPage]);
 
   const saveCommunity = async (c: Omit<Community, "id">) => {
     if (editing) {
@@ -673,6 +679,19 @@ export default function App({
           ? "clients"
           : "communities";
 
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activeCommunityFilters =
+    (statusFilter ? 1 : 0) +
+    (healthOnly ? 1 : 0) +
+    (unlocatedOnly ? 1 : 0) +
+    Object.values(sharedFilters).filter(Boolean).length;
+  const isFiltered = Boolean(q.trim() || activeCommunityFilters > 0);
+  const mapDatasetTabs = TABS.filter(
+    (t) =>
+      ["communities", "entrepreneurs", "clients", "overlap"].includes(t.id) &&
+      (access.role !== "public_viewer" || t.id === "communities"),
+  );
+
   return (
     <div
       className={`app${["dashboard", "data", "administration"].includes(tab) ? " wide-mode" : ""}${tab === "summary" ? " summary-mode" : ""}${panelOpen ? " is-panel-open" : ""}`}
@@ -688,7 +707,7 @@ export default function App({
           aria-label="Roma Community Map — acasă"
         >
           <span className="brand-mark" aria-hidden="true">
-            <Icon name="map" size={22} />
+            <BrandLogo size={22} />
           </span>
           <span className="rail-wordmark">RediGSI</span>
         </Link>
@@ -707,7 +726,7 @@ export default function App({
                 }}
                 title={m.label}
               >
-                <Icon name={m.icon} size={20} />
+                <Icon name={m.icon} size={18} />
                 <span className="nav-label">{m.label}</span>
                 <span className="nav-compact" aria-hidden="true">
                   {m.label === "Administrare" ? "Admin" : m.label}
@@ -735,30 +754,30 @@ export default function App({
           aria-controls="workspace-panel"
           onClick={() => setPanelOpen(!panelOpen)}
         >
-          <Icon name={panelOpen ? "close" : "menu"} />
+          <Icon name={panelOpen ? "close" : "menu"} size={18} />
         </button>
         <div className="brand">
-          <span className="header-product">Roma Community Map</span>
-          <span className="header-divider" aria-hidden="true">
-            /
-          </span>
           <h1>{currentTab.label}</h1>
         </div>
         <div className="header-facts" aria-label="Acoperirea registrului">
           <span>
-            <b>{store.loading || store.error ? "—" : db.communities.length}</b>{" "}
-            înregistrări
+            <b>
+              {store.loading || store.error
+                ? "—"
+                : db.communities.length.toLocaleString("ro-RO")}
+            </b>{" "}
+            comunități
+          </span>
+          <span className="facts-sep" aria-hidden="true">
+            ·
           </span>
           <span>
             <b>
               {store.loading || store.error
                 ? "—"
-                : totalShapeCount}
+                : countries.length.toLocaleString("ro-RO")}
             </b>{" "}
-            zone
-          </span>
-          <span>
-            <b>{store.loading || store.error ? "—" : countries.length}</b> țări
+            țări
           </span>
         </div>
         {canEdit(access) && (
@@ -776,7 +795,7 @@ export default function App({
               );
             }}
           >
-            <Icon name="upload" size={16} />
+            <Icon name="upload" size={15} />
             <span>Importă date</span>
           </button>
         )}
@@ -803,15 +822,29 @@ export default function App({
 
       <aside id="workspace-panel" aria-label={currentTab.label}>
         <div className="panel-heading">
-          <h2>
-            {currentTab.label}
-            {tab === "communities" && (
-              <span className="count">
-                {store.error ? "—" : db.communities.length}
-              </span>
+          <div className="panel-heading-top">
+            <h2>
+              {currentTab.label}
+              {tab === "communities" && !store.loading && !store.error && (
+                <span className="count">
+                  {db.communities.length.toLocaleString("ro-RO")}
+                </span>
+              )}
+            </h2>
+            {module === "map" && (
+              <button
+                className="proposal-action"
+                onClick={() => {
+                  setProposalDraft(undefined);
+                  setProposalGeometry(undefined);
+                  setProposalOpen(true);
+                }}
+              >
+                <Icon name="plus" size={14} />
+                <span>Propune</span>
+              </button>
             )}
-          </h2>
-          <p>{currentTab.description}</p>
+          </div>
           <button
             className="panel-close"
             aria-label="Închide instrumentele"
@@ -826,18 +859,9 @@ export default function App({
               {accessError}
             </p>
           )}
-          {module === "map" && (
+          {module === "map" && mapDatasetTabs.length > 1 && (
             <div className="dataset-tabs" aria-label="Date pe hartă">
-              {TABS.filter(
-                (t) =>
-                  [
-                    "communities",
-                    "entrepreneurs",
-                    "clients",
-                    "overlap",
-                  ].includes(t.id) &&
-                  (access.role !== "public_viewer" || t.id === "communities"),
-              ).map((t) => (
+              {mapDatasetTabs.map((t) => (
                 <button
                   key={t.id}
                   className={tab === t.id ? "active" : ""}
@@ -851,25 +875,14 @@ export default function App({
               ))}
             </div>
           )}
-          {module === "map" && (
+          {canEdit(access) && (
             <button
-              className="proposal-action"
-              onClick={() => {
-                setProposalDraft(undefined);
-                setProposalGeometry(undefined);
-                setProposalOpen(true);
-              }}
+              className="manual-action"
+              onClick={() => setManualTarget(manualDefault)}
             >
-              <Icon name="plus" size={16} />
-              Propune o comunitate
+              <Icon name="plus" size={15} />
+              Adaugă manual
             </button>
-          )}
-          {module === "map" && (
-            <WorkspaceFilterPanel
-              db={db}
-              filters={sharedFilters}
-              onChange={updateSharedFilters}
-            />
           )}
           {store.error && (
             <div className="error" role="alert">
@@ -883,15 +896,6 @@ export default function App({
             </div>
           )}
           {store.loading && <p className="muted">Se încarcă datele…</p>}
-          {canEdit(access) && (
-            <button
-              className="manual-action"
-              onClick={() => setManualTarget(manualDefault)}
-            >
-              <Icon name="plus" size={17} />
-              Adaugă manual
-            </button>
-          )}
 
           {tab === "summary" && (
             <>
@@ -961,28 +965,102 @@ export default function App({
 
           {tab === "communities" && (
             <>
+              <div className="search-toolbar">
+                <label className="sr-only" htmlFor="community-search">
+                  Caută în registru
+                </label>
+                <div className="search-field">
+                  <Icon name="search" size={16} />
+                  <input
+                    id="community-search"
+                    aria-label="Caută comunități"
+                    placeholder="Caută localitate, nume sau SIRUTA…"
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className={`filter-toggle${filtersOpen || activeCommunityFilters > 0 ? " is-active" : ""}`}
+                  aria-expanded={filtersOpen}
+                  onClick={() => setFiltersOpen((v) => !v)}
+                >
+                  <Icon name="filter" size={15} />
+                  <span>Filtre</span>
+                  {activeCommunityFilters > 0 && (
+                    <span className="filter-badge">{activeCommunityFilters}</span>
+                  )}
+                </button>
+              </div>
+
+              {filtersOpen && (
+                <div className="filter-drawer">
+                  <label>
+                    Status REDI
+                    <select
+                      aria-label="Status REDI"
+                      value={statusFilter}
+                      onChange={(e) =>
+                        setStatusFilter(e.target.value as CommunityStatus | "")
+                      }
+                    >
+                      <option value="">Toate statusurile</option>
+                      {Object.entries(STATUS_LABELS).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <WorkspaceFilterPanel
+                    db={db}
+                    filters={sharedFilters}
+                    onChange={updateSharedFilters}
+                    embedded
+                  />
+                  <div className="quick-checks">
+                    <label className="check-filter">
+                      <input
+                        type="checkbox"
+                        checked={healthOnly}
+                        onChange={(e) => setHealthOnly(e.target.checked)}
+                      />
+                      <span>Campanie REDI health</span>
+                    </label>
+                    <label className="check-filter">
+                      <input
+                        type="checkbox"
+                        checked={unlocatedOnly}
+                        onChange={(e) => setUnlocatedOnly(e.target.checked)}
+                      />
+                      <span>Doar fără localizare</span>
+                    </label>
+                  </div>
+                </div>
+              )}
+
               {canEdit(access) && (
                 <details className="draw-tools">
                   <summary>
-                    <Icon name="polygon" size={17} />
-                    Desenează o comunitate
-                    <Icon name="plus" size={15} />
+                    <Icon name="polygon" size={15} />
+                    <span>Desenează o comunitate</span>
+                    <Icon name="plus" size={14} />
                   </summary>
                   <div className="draw-grid">
                     <button onClick={() => draw("CircleMarker")}>
-                      <Icon name="point" />
+                      <Icon name="point" size={16} />
                       <span>Punct</span>
                     </button>
                     <button onClick={() => draw("Line")}>
-                      <Icon name="line" />
+                      <Icon name="line" size={16} />
                       <span>Stradă</span>
                     </button>
                     <button onClick={() => draw("Polygon")}>
-                      <Icon name="polygon" />
+                      <Icon name="polygon" size={16} />
                       <span>Cartier</span>
                     </button>
                     <button onClick={() => draw("Rectangle")}>
-                      <Icon name="rectangle" />
+                      <Icon name="rectangle" size={16} />
                       <span>Zonă</span>
                     </button>
                   </div>
@@ -996,71 +1074,28 @@ export default function App({
                   </details>
                 </details>
               )}
-              <label className="search-label" htmlFor="community-search">
-                Caută în registru
-              </label>
-              <div className="search-field">
-                <Icon name="search" size={18} />
-                <input
-                  id="community-search"
-                  aria-label="Caută comunități"
-                  placeholder="Nume, localitate sau SIRUTA"
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                />
-              </div>
-              <div className="catalog-filters">
-                <label>
-                  Status REDI
-                  <select
-                    aria-label="Status REDI"
-                    value={statusFilter}
-                    onChange={(e) =>
-                      setStatusFilter(e.target.value as CommunityStatus | "")
-                    }
-                  >
-                    <option value="">Toate statusurile</option>
-                    {Object.entries(STATUS_LABELS).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="check-filter">
-                  <input
-                    type="checkbox"
-                    checked={healthOnly}
-                    onChange={(e) => setHealthOnly(e.target.checked)}
-                  />
-                  Campanie REDI health
-                </label>
-                <label className="check-filter">
-                  <input
-                    type="checkbox"
-                    checked={unlocatedOnly}
-                    onChange={(e) => setUnlocatedOnly(e.target.checked)}
-                  />
-                  Doar fără localizare
-                </label>
-              </div>
-              {!!db.communities.length && (
+              {isFiltered && !!db.communities.length && (
                 <p className="results-label">
-                  {communities.length} înregistrări ·{" "}
-                  {shapeCount} forme pe hartă
+                  <span>
+                    <b>{communities.length.toLocaleString("ro-RO")}</b> rezultate
+                  </span>
+                  <span>
+                    <b>{shapeCount.toLocaleString("ro-RO")}</b> zone
+                  </span>
                 </p>
               )}
               <ul className="list">
                 {visibleCommunities.map((c) => {
                   const n = entrepreneurCounts.get(c.id) ?? 0;
+                  const isSelected = c.id === selectedId;
                   return (
                     <li
                       key={c.id}
-                      className={c.id === selectedId ? "selected" : ""}
+                      className={isSelected ? "selected" : ""}
                     >
                       <button
                         className="record-select"
-                        aria-expanded={c.id === selectedId}
+                        aria-expanded={isSelected}
                         onClick={() => {
                           setSelectedId(c.id);
                           focusGeom(
@@ -1074,18 +1109,21 @@ export default function App({
                           <span className={`badge ${c.status}`}>
                             {STATUS_LABELS[c.status]}
                           </span>
-                          <span className="badge">
-                            {c.boundary
-                              ? BOUNDARY_SCOPE_LABELS[c.boundary.scope]
-                              : KIND_LABELS[c.kind]}
-                          </span>
                         </div>
-                        <div className="muted small">
+                        <div className="muted small record-meta">
                           {[c.locality, c.county, c.country]
                             .filter(Boolean)
                             .join(", ") || "—"}
-                          {c.siruta ? ` · SIRUTA ${c.siruta}` : ""} ·{" "}
-                          {SOURCE_LABELS[c.source]}
+                          {isSelected && (
+                            <>
+                              {" · "}
+                              {c.boundary
+                                ? BOUNDARY_SCOPE_LABELS[c.boundary.scope]
+                                : KIND_LABELS[c.kind]}
+                              {c.siruta ? ` · SIRUTA ${c.siruta}` : ""} ·{" "}
+                              {SOURCE_LABELS[c.source]}
+                            </>
+                          )}
                           {n ? ` · ${n} antreprenori` : ""}
                         </div>
                       </button>
@@ -1165,10 +1203,29 @@ export default function App({
                 })}
               </ul>
               {communities.length > pageSize && (
-                <div className="btn-row" aria-label="Paginare comunități">
-                  <button disabled={communityPage === 0} onClick={() => setCommunityPage((p) => p - 1)}>Înapoi</button>
-                  <span aria-live="polite">{communityPage * pageSize + 1}–{Math.min((communityPage + 1) * pageSize, communities.length)} / {communities.length}</span>
-                  <button disabled={(communityPage + 1) * pageSize >= communities.length} onClick={() => setCommunityPage((p) => p + 1)}>Înainte</button>
+                <div className="pagination-bar" aria-label="Paginare comunități">
+                  <button
+                    disabled={communityPage === 0}
+                    onClick={() => setCommunityPage((p) => p - 1)}
+                  >
+                    Înapoi
+                  </button>
+                  <span aria-live="polite">
+                    {(communityPage * pageSize + 1).toLocaleString("ro-RO")}–
+                    {Math.min(
+                      (communityPage + 1) * pageSize,
+                      communities.length,
+                    ).toLocaleString("ro-RO")}{" "}
+                    / {communities.length.toLocaleString("ro-RO")}
+                  </span>
+                  <button
+                    disabled={
+                      (communityPage + 1) * pageSize >= communities.length
+                    }
+                    onClick={() => setCommunityPage((p) => p + 1)}
+                  >
+                    Înainte
+                  </button>
                 </div>
               )}
 
@@ -1228,6 +1285,13 @@ export default function App({
             </>
           )}
 
+          {tab !== "communities" && module === "map" && (
+            <WorkspaceFilterPanel
+              db={db}
+              filters={sharedFilters}
+              onChange={updateSharedFilters}
+            />
+          )}
           {tab === "entrepreneurs" && (
             <>
               {canEdit(access) && (
@@ -1601,22 +1665,13 @@ export default function App({
         ) : (
           <>
             <div className="map-toolbar">
-              <span>
-                <Icon name="map" size={17} />
-                Hartă ·{" "}
-                {store.error
-                  ? "—"
-                  : shapeCount}{" "}
-                forme
-                {store.loading && !store.error && " · se încarcă"}
-              </span>
               <div className="map-toolbar-actions">
                 <button
                   aria-pressed={clusterPoints}
                   title="Grupează punctele apropiate"
                   onClick={() => setClusterPoints((v) => !v)}
                 >
-                  <Icon name="overlap" size={16} />
+                  <Icon name="overlap" size={14} />
                   <span>Grupare</span>
                 </button>
                 <button
@@ -1624,7 +1679,7 @@ export default function App({
                   title="Hașurează contururile în culoarea statusului"
                   onClick={() => setHatched((v) => !v)}
                 >
-                  <Icon name="hatch" size={16} />
+                  <Icon name="hatch" size={14} />
                   <span>Hașurare</span>
                 </button>
                 <button
@@ -1633,11 +1688,11 @@ export default function App({
                   title="Etichetele apar la niveluri de zoom apropiate"
                   onClick={() => setShowLabels((v) => !v)}
                 >
-                  Etichete
+                  <span>Etichete</span>
                 </button>
                 <button onClick={fitAll}>
-                  <Icon name="fit" size={17} />
-                  Vezi tot
+                  <Icon name="fit" size={14} />
+                  <span>Vezi tot</span>
                 </button>
               </div>
             </div>
@@ -1711,7 +1766,15 @@ export default function App({
               }}
             />
             <details className="map-key" aria-label="Legenda hărții">
-              <summary>Legendă</summary>
+              <summary>
+                <span className="legend-dots" aria-hidden="true">
+                  <i className="key-validated" />
+                  <i className="key-proposed" />
+                  <i className="key-entrepreneur" />
+                </span>
+                <span>Legendă</span>
+                <Icon name="chevron" size={13} />
+              </summary>
               <div className="legend-items">
                 <span className="boundary-legend-note">
                   Contur administrativ · linii lungi = zonă mai largă; scurte =

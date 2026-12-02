@@ -455,11 +455,18 @@ const HatchCanvas = L.Canvas.extend({
   },
 });
 
-/** Reports the zoom level on mount and after each zoom, so outline strokes scale smoothly. */
+/** Reports the zoom level on mount and after each zoom, and keeps Leaflet sized to its flex/grid pane. */
 function ZoomWatcher({ onZoom }: { onZoom: (zoom: number) => void }) {
   const map = useMapEvents({ zoomend: () => onZoom(map.getZoom()) });
   useEffect(() => {
     onZoom(map.getZoom());
+    const container = map.getContainer();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize({ pan: false });
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
   }, [map, onZoom]);
   return null;
 }

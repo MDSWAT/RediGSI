@@ -181,7 +181,10 @@ export default function ImportDialog({
   return (
     <Dialog labelledBy="import-dialog-title" onClose={onClose}>
       <div className="modal wide" onClick={(e) => e.stopPropagation()}>
-        <h2 id="import-dialog-title">Import date</h2>
+        <div className="modal-head-block">
+          <span className="modal-kicker">Import registru</span>
+          <h2 id="import-dialog-title">Import date</h2>
+        </div>
 
         <div className="row">
           <label>
@@ -418,6 +421,15 @@ export default function ImportDialog({
                 : `Importă ${rowsTotal || ""} rânduri`}
           </button>
         </div>
+        <button
+          type="button"
+          className="modal-close"
+          aria-label="Închide fereastra"
+          disabled={busy}
+          onClick={onClose}
+        >
+          ×
+        </button>
       </div>
     </Dialog>
   );

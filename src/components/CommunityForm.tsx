@@ -20,6 +20,7 @@ import {
   parseNum,
 } from "@/lib/geo";
 import Dialog from "./Dialog";
+import Icon from "./Icon";
 
 interface Props {
   db: DB;
@@ -148,15 +149,18 @@ export default function CommunityForm({
         onClick={(e) => e.stopPropagation()}
         onSubmit={submit}
       >
-        <h2 id="community-dialog-title">
-          {existing ? "Editează comunitatea" : "Comunitate nouă"}
-        </h2>
-        {!existing && suggestion && (
-          <p className="muted small">
-            Localitate sugerată după poziție: <b>{suggestion.name}</b>
-            {suggestion.county ? `, ${suggestion.county}` : ""}
-          </p>
-        )}
+        <div className="modal-head-block">
+          <span className="modal-kicker">Registru comunități</span>
+          <h2 id="community-dialog-title">
+            {existing ? "Editează comunitatea" : "Comunitate nouă"}
+          </h2>
+          {!existing && suggestion && (
+            <p className="muted small">
+              Localitate sugerată după poziție: <b>{suggestion.name}</b>
+              {suggestion.county ? `, ${suggestion.county}` : ""}
+            </p>
+          )}
+        </div>
         <label>
           Nume *
           <input
@@ -269,6 +273,15 @@ export default function CommunityForm({
             {saving ? "Se salvează…" : "Salvează"}
           </button>
         </div>
+        <button
+          type="button"
+          className="modal-close"
+          aria-label="Închide fereastra"
+          disabled={saving}
+          onClick={onCancel}
+        >
+          <Icon name="close" size={16} />
+        </button>
       </form>
     </Dialog>
   );

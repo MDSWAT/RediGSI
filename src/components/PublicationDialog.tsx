@@ -7,6 +7,7 @@ import {
 } from "@/lib/privacyRisk";
 import type { Community } from "@/lib/types";
 import Dialog from "./Dialog";
+import Icon from "./Icon";
 export default function PublicationDialog({
   community,
   onClose,
@@ -65,12 +66,15 @@ export default function PublicationDialog({
           }
         }}
       >
-        <h2 id="publication-title">Revizuiește publicarea</h2>
-        <p>{community.name}</p>
-        <p className="muted small">
-          Se publică o versiune verificată a câmpurilor de bază. Notele, datele
-          suplimentare și informațiile personale nu intră în versiunea publică.
-        </p>
+        <div className="modal-head-block">
+          <span className="modal-kicker">Guvernanță &amp; confidențialitate</span>
+          <h2 id="publication-title">Revizuiește publicarea</h2>
+          <p className="modal-subtitle"><b>{community.name}</b></p>
+          <p className="muted small">
+            Se publică o versiune verificată a câmpurilor de bază. Notele, datele
+            suplimentare și informațiile personale nu intră în versiunea publică.
+          </p>
+        </div>
         <label className="check-filter consent-field">
           <input
             type="checkbox"
@@ -149,6 +153,15 @@ export default function PublicationDialog({
             {busy ? "Se salvează…" : "Confirmă publicarea"}
           </button>
         </div>
+        <button
+          type="button"
+          className="modal-close"
+          aria-label="Închide fereastra"
+          disabled={busy}
+          onClick={onClose}
+        >
+          <Icon name="close" size={16} />
+        </button>
       </form>
     </Dialog>
   );

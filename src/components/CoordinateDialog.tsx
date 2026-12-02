@@ -8,6 +8,7 @@ import {
 } from "@/lib/geocoding";
 import { validLatLng } from "@/lib/geo";
 import Dialog from "./Dialog";
+import Icon from "./Icon";
 export default function CoordinateDialog({
   community,
   onSave,
@@ -110,11 +111,14 @@ export default function CoordinateDialog({
           }
         }}
       >
-        <h2 id="coordinate-title">Corectează coordonatele</h2>
-        <p className="muted small">
-          {community.name}. Poziția anterioară rămâne în istoric. Coordonatele
-          publice nu sunt schimbate automat.
-        </p>
+        <div className="modal-head-block">
+          <span className="modal-kicker">Geolocalizare WGS84</span>
+          <h2 id="coordinate-title">Corectează coordonatele</h2>
+          <p className="muted small">
+            <b>{community.name}</b>. Poziția anterioară rămâne în istoric. Coordonatele
+            publice nu sunt schimbate automat.
+          </p>
+        </div>
         <div className="row">
           <label>
             Latitudine
@@ -236,6 +240,15 @@ export default function CoordinateDialog({
             {busy ? "Se salvează…" : "Salvează poziția"}
           </button>
         </div>
+        <button
+          type="button"
+          className="modal-close"
+          aria-label="Închide fereastra"
+          disabled={busy}
+          onClick={onClose}
+        >
+          <Icon name="close" size={16} />
+        </button>
       </form>
     </Dialog>
   );

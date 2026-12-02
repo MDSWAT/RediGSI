@@ -834,23 +834,27 @@ function MapView(props: Props) {
                 : undefined}
               popup={(e) => (
                 <div className="pop">
-                  {e.photoUpdatedAt && (
-                    /* The popup is mounted only on demand. */
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img className="entrepreneur-popup-photo" alt={`Fotografie: ${e.name}`}
-                      referrerPolicy="no-referrer"
-                      src={`/api/entrepreneur-photo?id=${encodeURIComponent(e.id)}&v=${encodeURIComponent(e.photoUpdatedAt)}`}
-                      onError={(event) => { event.currentTarget.hidden = true; }} />
-                  )}
-                  <div className="pop-head">
-                    <strong>{e.name}</strong>
-                    <span className="tt-badge status-entrepreneur">Antreprenor</span>
-                  </div>
-                  {(e.business || e.sector) && (
-                    <div className="pop-sub">
-                      {[e.business, e.sector].filter(Boolean).join(" · ")}
+                  <div className={e.photoUpdatedAt ? "pop-profile-head" : ""}>
+                    {e.photoUpdatedAt && (
+                      /* The popup is mounted only on demand. */
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img className="entrepreneur-popup-photo" alt={`Fotografie: ${e.name}`}
+                        referrerPolicy="no-referrer"
+                        src={`/api/entrepreneur-photo?id=${encodeURIComponent(e.id)}&v=${encodeURIComponent(e.photoUpdatedAt)}`}
+                        onError={(event) => { event.currentTarget.hidden = true; }} />
+                    )}
+                    <div className="pop-profile-copy">
+                      <div className="pop-head">
+                        <strong>{e.name}</strong>
+                        <span className="tt-badge status-entrepreneur">Antreprenor</span>
+                      </div>
+                      {(e.business || e.sector) && (
+                        <div className="pop-sub">
+                          {[e.business, e.sector].filter(Boolean).join(" · ")}
+                        </div>
+                      )}
                     </div>
-                  )}
+                  </div>
                   <div className="pop-rows">
                     {e.address && <div className="pop-row"><span>Adresă</span><b>{e.address}</b></div>}
                     {(e.locality || e.county || e.country) && (

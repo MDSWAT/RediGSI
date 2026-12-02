@@ -274,6 +274,8 @@ export default function App({
   const selectedSummary =
     summaries.find((report) => report.id === summaryId) ?? summaries.at(-1);
   const [selectedId, setSelectedId] = useState<string>();
+  const [selectedEntrepreneurId, setSelectedEntrepreneurId] = useState<string>();
+  const [partnerQuery, setPartnerQuery] = useState("");
   const [focus, setFocus] = useState<Focus>();
   const [drawRequest, setDrawRequest] = useState<{
     shape: DrawShape;
@@ -420,11 +422,16 @@ export default function App({
     [db.communities],
   );
   const partners = useMemo(() => {
-    const m = new Map<string, { n: number; amount: number }>();
+    const m = new Map<string, { n: number; located: number; amount: number; currencies: Set<string>; missingCurrency: boolean }>();
     filteredDB.clients.forEach((c) => {
-      const p = m.get(c.partner) ?? { n: 0, amount: 0 };
+      const p = m.get(c.partner) ?? { n: 0, located: 0, amount: 0, currencies: new Set<string>(), missingCurrency: false };
       p.n++;
-      p.amount += c.amount ?? 0;
+      if (validLatLng(c.lat, c.lng)) p.located++;
+      if (c.amount != null) {
+        p.amount += c.amount;
+        if (c.currency) p.currencies.add(c.currency);
+        else p.missingCurrency = true;
+      }
       m.set(c.partner, p);
     });
     return [...m.entries()].sort((a, b) => b[1].n - a[1].n);
@@ -825,10 +832,20 @@ export default function App({
           <div className="panel-heading-top">
             <h2>
               {currentTab.label}
-              {tab === "communities" && !store.loading && !store.error && (
-                <span className="count">
-                  {db.communities.length.toLocaleString("ro-RO")}
-                </span>
+              {!store.loading && !store.error && (
+                tab === "communities" ? (
+                  <span className="count">
+                    {db.communities.length.toLocaleString("ro-RO")}
+                  </span>
+                ) : tab === "entrepreneurs" ? (
+                  <span className="count">
+                    {db.entrepreneurs.length.toLocaleString("ro-RO")}
+                  </span>
+                ) : tab === "clients" ? (
+                  <span className="count">
+                    {db.clients.length.toLocaleString("ro-RO")}
+                  </span>
+                ) : null
               )}
             </h2>
             {module === "map" && (
@@ -1294,96 +1311,269 @@ export default function App({
           )}
           {tab === "entrepreneurs" && (
             <>
+              {!store.loading && !store.error && db.entrepreneurs.length > 0 && (
+                <div className="panel-kpi-strip" aria-label="Sumar antreprenori">
+                  <div>
+                    <b>{entrepreneurs.length.toLocaleString("ro-RO")}</b>
+                    <span>Vizibili</span>
+                  </div>
+                  <div>
+                    <b>{entrepreneurs.filter((e) => !!e.communityId).length.toLocaleString("ro-RO")}</b>
+                    <span>În comunități</span>
+                  </div>
+                  <div>
+                    <b>{entrepreneurs.filter((e) => validLatLng(e.lat, e.lng)).length.toLocaleString("ro-RO")}</b>
+                    <span>Pe hartă</span>
+                  </div>
+                </div>
+              )}
               {canEdit(access) && (
-                <div className="btn-row">
+                <div className="panel-action-bar">
                   <button
                     className="primary"
                     onClick={() => setImportTarget("entrepreneurs")}
                   >
-                    Importă antreprenori
+                    <Icon name="upload" size={14} />
+                    <span>Importă antreprenori</span>
                   </button>
                   <button
                     onClick={relinkAll}
                     disabled={!db.entrepreneurs.length}
+                    title="Recalculează legăturile automate cu comunitățile"
                   >
-                    Recalculează comunitățile
+                    <Icon name="refresh" size={14} />
+                    <span>Recalculează comunitățile</span>
                   </button>
                 </div>
               )}
-              <input
-                aria-label="Caută antreprenori"
-                placeholder="Caută nume, firmă sau localitate…"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-              />
+              <div className="search-field">
+                <Icon name="search" size={15} />
+                <input
+                  aria-label="Caută antreprenori"
+                  placeholder="Caută nume, firmă, domeniu sau localitate…"
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                />
+              </div>
               {!store.loading && !entrepreneurs.length && (
                 <div className="empty">
                   <Icon name="briefcase" size={32} />
                   <h3>
                     {db.entrepreneurs.length
-                      ? "Niciun rezultat"
+                      ? "Niciun antreprenor găsit"
                       : "Antreprenorii, pe aceeași hartă"}
                   </h3>
                   <p>
                     {db.entrepreneurs.length
-                      ? "Încearcă un alt termen de căutare."
+                      ? "Încearcă un alt termen de căutare sau ajustează filtrele."
                       : "Importă lista pentru a vedea legăturile cu comunitățile."}
                   </p>
+                  {q && (
+                    <button onClick={() => setQ("")}>
+                      Șterge căutarea
+                    </button>
+                  )}
                 </div>
               )}
-              <ul className="list">
-                {entrepreneurs.slice(0, LIST_LIMIT).map((e) => (
-                  <li key={e.id}>
-                    <button
-                      className="record-select"
-                      disabled={!validLatLng(e.lat, e.lng)}
-                      onClick={() =>
-                        validLatLng(e.lat, e.lng) && focusPoint(e.lat!, e.lng!)
-                      }
-                    >
-                      <div className="li-main">
-                        <b>{e.name}</b>
-                        {e.business && (
-                          <span className="muted">{e.business}</span>
-                        )}
-                      </div>
-                      <div className="muted small">
-                        {[e.sector, e.locality, e.county]
-                          .filter(Boolean)
-                          .join(" · ") || "—"}
-                        {" · "}
-                        {e.communityId
-                          ? `comunitate: ${communityById.get(e.communityId)?.name ?? "?"}`
-                          : "fără comunitate"}
-                        {!validLatLng(e.lat, e.lng) && (
-                          <span className="warn"> · fără coordonate</span>
-                        )}
-                      </div>
-                    </button>
-                    {canEdit(access) && (
-                      <div className="btn-row">
-                        <button type="button" className="entrepreneur-edit-button"
-                          onClick={() => setEntrepreneurDetailsTarget(e)}>
-                          Editează detaliile
-                        </button>
-                        <button type="button" className="entrepreneur-edit-button"
-                          disabled={!!geometryEditRequest || submissionDrawing || placementBusy}
-                          onClick={() => setEntrepreneurTarget(e)}>
-                          Plasează / fotografie
-                        </button>
-                        <button type="button" className="entrepreneur-drag"
-                          disabled={!!geometryEditRequest || submissionDrawing || placementBusy}
-                          draggable={!geometryEditRequest && !submissionDrawing && !placementBusy}
-                          onClick={() => { startEntrepreneurPlacement(e.id); setPanelOpen(false); }}
-                          onDragStart={(event) => {
-                            event.dataTransfer.setData("application/x-redi-entrepreneur", e.id);
-                            event.dataTransfer.effectAllowed = "move";
-                            startEntrepreneurPlacement(e.id);
-                          }}>Trage pe hartă</button>
-                      </div>
-                    )}
-                  </li>
-                ))}
+              <ul className="list entrepreneur-list">
+                {entrepreneurs.slice(0, LIST_LIMIT).map((e) => {
+                  const hasCoords = validLatLng(e.lat, e.lng);
+                  const isSelected = selectedEntrepreneurId === e.id;
+                  const linkedCommunity = e.communityId
+                    ? communityById.get(e.communityId)
+                    : undefined;
+                  const initials =
+                    e.name
+                      .trim()
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map((part) => part[0]?.toUpperCase() ?? "")
+                      .join("") || "A";
+                  const extraEntries = e.extra
+                    ? Object.entries(e.extra).filter(([k]) => !k.startsWith("_"))
+                    : [];
+                  return (
+                    <li key={e.id} className={isSelected ? "selected" : ""}>
+                      <button
+                        type="button"
+                        className="record-select entrepreneur-card-btn"
+                        aria-expanded={isSelected}
+                        onClick={() => {
+                          setSelectedEntrepreneurId(isSelected ? undefined : e.id);
+                          if (hasCoords) focusPoint(e.lat!, e.lng!);
+                        }}
+                      >
+                        <div className="entrepreneur-card-head">
+                          <span className="entrepreneur-avatar" aria-hidden="true">
+                            {e.photoUpdatedAt ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={`/api/entrepreneur-photo?id=${encodeURIComponent(e.id)}&v=${encodeURIComponent(e.photoUpdatedAt)}`}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                onError={(ev) => { ev.currentTarget.hidden = true; }}
+                              />
+                            ) : null}
+                            <span>{initials}</span>
+                          </span>
+                          <div className="entrepreneur-card-title">
+                            <div className="li-main">
+                              <b>{e.name}</b>
+                              {!hasCoords ? (
+                                <span className="badge propus">Fără GPS</span>
+                              ) : e.sector ? (
+                                <span className="badge sector-pill">{e.sector}</span>
+                              ) : null}
+                            </div>
+                            {e.business && (
+                              <div className="entrepreneur-business">{e.business}</div>
+                            )}
+                            <div className="entrepreneur-meta-row">
+                              <span>
+                                {[e.locality, e.county, e.country]
+                                  .filter(Boolean)
+                                  .join(", ") || "Localitate nespecificată"}
+                              </span>
+                              <span className={`community-chip ${linkedCommunity ? "is-linked" : ""}`}>
+                                {linkedCommunity
+                                  ? linkedCommunity.name
+                                  : e.communityId
+                                    ? "Comunitate asociată"
+                                    : "Fără comunitate"}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </button>
+
+                      {isSelected && (
+                        <section className="community-details entrepreneur-details" aria-label={`Detalii ${e.name}`}>
+                          <dl className="crm-property-list">
+                            {e.sector && (
+                              <div>
+                                <dt>Domeniu</dt>
+                                <dd>{e.sector}</dd>
+                              </div>
+                            )}
+                            {e.phone && (
+                              <div>
+                                <dt>Telefon</dt>
+                                <dd><a href={`tel:${e.phone}`}>{e.phone}</a></dd>
+                              </div>
+                            )}
+                            {e.email && (
+                              <div>
+                                <dt>Email</dt>
+                                <dd><a href={`mailto:${e.email}`}>{e.email}</a></dd>
+                              </div>
+                            )}
+                            {e.address && (
+                              <div>
+                                <dt>Adresă</dt>
+                                <dd>{e.address}</dd>
+                              </div>
+                            )}
+                            {e.siruta && (
+                              <div>
+                                <dt>SIRUTA</dt>
+                                <dd>{e.siruta}</dd>
+                              </div>
+                            )}
+                            {extraEntries.slice(0, 8).map(([k, v]) => (
+                              <div key={k}>
+                                <dt>{k}</dt>
+                                <dd>{v || "—"}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                          {e.approx && (
+                            <p className="location-note">
+                              Poziție orientativă în comunitate, nu adresă exactă.
+                            </p>
+                          )}
+                          {(hasCoords || linkedCommunity) && (
+                            <div className="detail-links">
+                              {linkedCommunity && (
+                                <button
+                                  type="button"
+                                  className="pill-link-btn"
+                                  onClick={() => {
+                                    setSelectedId(linkedCommunity.id);
+                                    setTab("communities");
+                                    focusGeom(
+                                      linkedCommunity.geometry,
+                                      !!linkedCommunity.locationAccuracy && !linkedCommunity.boundary,
+                                    );
+                                  }}
+                                >
+                                  <Icon name="map" size={12} />
+                                  <span>Comunitate: {linkedCommunity.name}</span>
+                                </button>
+                              )}
+                              {hasCoords && (
+                                <>
+                                  <a
+                                    className="pill-link"
+                                    href={`https://www.google.com/maps/dir/?api=1&destination=${e.lat},${e.lng}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                  >
+                                    Google Maps <Icon name="external" size={12} />
+                                  </a>
+                                  <a
+                                    className="pill-link"
+                                    href={`https://waze.com/ul?ll=${e.lat},${e.lng}&navigate=yes`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                  >
+                                    Waze <Icon name="external" size={12} />
+                                  </a>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </section>
+                      )}
+
+                      {canEdit(access) && (
+                        <div className="li-actions">
+                          <button
+                            type="button"
+                            className="entrepreneur-edit-button"
+                            onClick={() => setEntrepreneurDetailsTarget(e)}
+                          >
+                            <Icon name="edit" size={13} />
+                            <span>Editează detaliile</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="entrepreneur-edit-button"
+                            disabled={!!geometryEditRequest || submissionDrawing || placementBusy}
+                            onClick={() => setEntrepreneurTarget(e)}
+                          >
+                            <Icon name="camera" size={13} />
+                            <span>Plasează / fotografie</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="entrepreneur-drag"
+                            disabled={!!geometryEditRequest || submissionDrawing || placementBusy}
+                            draggable={!geometryEditRequest && !submissionDrawing && !placementBusy}
+                            onClick={() => { startEntrepreneurPlacement(e.id); setPanelOpen(false); }}
+                            onDragStart={(event) => {
+                              event.dataTransfer.setData("application/x-redi-entrepreneur", e.id);
+                              event.dataTransfer.effectAllowed = "move";
+                              startEntrepreneurPlacement(e.id);
+                            }}
+                          >
+                            <Icon name="point" size={13} />
+                            <span>Trage pe hartă</span>
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
               {entrepreneurs.length > LIST_LIMIT && (
                 <p className="muted small">
@@ -1395,106 +1585,173 @@ export default function App({
 
           {tab === "clients" && (
             <>
+              {!store.loading && !store.error && filteredDB.clients.length > 0 && (
+                <div className="panel-kpi-strip" aria-label="Sumar clienți parteneri">
+                  <div>
+                    <b>{partners.length.toLocaleString("ro-RO")}</b>
+                    <span>Parteneri</span>
+                  </div>
+                  <div>
+                    <b>{filteredDB.clients.length.toLocaleString("ro-RO")}</b>
+                    <span>Clienți</span>
+                  </div>
+                  <div>
+                    <b>{filteredDB.clients.filter((c) => validLatLng(c.lat, c.lng)).length.toLocaleString("ro-RO")}</b>
+                    <span>Pe hartă</span>
+                  </div>
+                </div>
+              )}
               {canEdit(access) && (
                 <button
-                  className="primary"
+                  className="primary full-action-btn"
                   onClick={() => setImportTarget("clients")}
                 >
-                  Importă listă de clienți ai unui partener
+                  <Icon name="upload" size={14} />
+                  <span>Importă listă de clienți ai unui partener</span>
                 </button>
               )}
-              <h3>Parteneri</h3>
-              {!partners.length && (
-                <p className="muted">Niciun partener încă.</p>
+              {partners.length > 3 && (
+                <div className="search-field">
+                  <Icon name="search" size={15} />
+                  <input
+                    aria-label="Caută parteneri"
+                    placeholder="Filtrează partenerii…"
+                    value={partnerQuery}
+                    onChange={(e) => setPartnerQuery(e.target.value)}
+                  />
+                </div>
               )}
-              <ul className="list">
-                {partners.map(([p, s]) => (
-                  <li key={p}>
-                    <div className="li-main">
-                      <b>{p}</b>
-                      <span className="muted">{s.n} clienți</span>
-                    </div>
-                    <div className="li-actions">
-                      <button
-                        onClick={() => {
-                          setPartner(p);
-                          setTab("overlap");
-                        }}
-                      >
-                        Vezi suprapunerea
-                      </button>
-                      {isAdmin(access) && (
-                        <button
-                          className="danger"
-                          onClick={async () => {
-                            if (
-                              !confirm(
-                                `Ștergeți toți cei ${s.n} clienți ai partenerului „${p}”?`,
-                              )
-                            )
-                              return;
-                            await store.remove(
-                              "clients",
-                              db.clients
-                                .filter((c) => c.partner === p)
-                                .map((c) => c.id),
-                            );
-                          }}
-                        >
-                          Arhivează lista
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              {!partners.length ? (
+                <div className="empty">
+                  <Icon name="people" size={32} />
+                  <h3>Niciun partener încă</h3>
+                  <p>Importă portofoliul unui partener pentru a analiza acoperirea teritorială.</p>
+                </div>
+              ) : (
+                <ul className="list partner-list">
+                  {partners
+                    .filter(([p]) => !partnerQuery.trim() || norm(p).includes(norm(partnerQuery)))
+                    .map(([p, s]) => {
+                      const singleCurrency =
+                        !s.missingCurrency && s.currencies.size === 1 && s.amount > 0
+                          ? [...s.currencies][0]
+                          : undefined;
+                      const monogram =
+                        p
+                          .trim()
+                          .split(/\s+/)
+                          .slice(0, 2)
+                          .map((w) => w[0]?.toUpperCase() ?? "")
+                          .join("") || "P";
+                      return (
+                        <li key={p} className="partner-card">
+                          <div className="entrepreneur-card-head">
+                            <span className="entrepreneur-avatar partner-avatar" aria-hidden="true">
+                              <span>{monogram}</span>
+                            </span>
+                            <div className="entrepreneur-card-title">
+                              <div className="li-main">
+                                <b>{p}</b>
+                                <span className="badge client-pill">
+                                  {s.n.toLocaleString("ro-RO")} clienți
+                                </span>
+                              </div>
+                              <div className="entrepreneur-meta-row">
+                                <span>{s.located.toLocaleString("ro-RO")} pe hartă</span>
+                                {singleCurrency && (
+                                  <span className="community-chip">
+                                    {Math.round(s.amount).toLocaleString("ro-RO")} {singleCurrency}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="li-actions">
+                            <button
+                              onClick={() => {
+                                setPartner(p);
+                                setTab("overlap");
+                              }}
+                            >
+                              <Icon name="overlap" size={13} />
+                              <span>Vezi suprapunerea</span>
+                            </button>
+                            {isAdmin(access) && (
+                              <button
+                                className="danger"
+                                onClick={async () => {
+                                  if (
+                                    !confirm(
+                                      `Ștergeți toți cei ${s.n} clienți ai partenerului „${p}”?`,
+                                    )
+                                  )
+                                    return;
+                                  await store.remove(
+                                    "clients",
+                                    db.clients
+                                      .filter((c) => c.partner === p)
+                                      .map((c) => c.id),
+                                  );
+                                }}
+                              >
+                                Arhivează lista
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                </ul>
+              )}
             </>
           )}
 
           {tab === "overlap" && overlap && (
             <>
-              <div className="row">
-                <label>
-                  Nivel
-                  <select
-                    value={level}
-                    onChange={(e) => setLevel(e.target.value as OverlapLevel)}
-                  >
-                    <option value="locality">Localitate (SIRUTA)</option>
-                    <option value="county">Județ</option>
-                    <option value="country">Țară</option>
-                  </select>
-                </label>
-                <label>
-                  Partener
-                  <select
-                    value={partner}
-                    onChange={(e) => setPartner(e.target.value)}
-                  >
-                    <option value="">Toți partenerii</option>
-                    {partners.map(([p]) => (
-                      <option key={p}>{p}</option>
-                    ))}
-                  </select>
-                </label>
+              <div className="filter-drawer overlap-controls">
+                <div className="row">
+                  <label>
+                    Nivel agregare
+                    <select
+                      value={level}
+                      onChange={(e) => setLevel(e.target.value as OverlapLevel)}
+                    >
+                      <option value="locality">Localitate (SIRUTA)</option>
+                      <option value="county">Județ</option>
+                      <option value="country">Țară</option>
+                    </select>
+                  </label>
+                  <label>
+                    Partener
+                    <select
+                      value={partner}
+                      onChange={(e) => setPartner(e.target.value)}
+                    >
+                      <option value="">Toți partenerii</option>
+                      {partners.map(([p]) => (
+                        <option key={p}>{p}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
               </div>
-              <div className="stats">
+              <div className="stats overlap-stats">
                 <div>
-                  <b>{overlap.summary.areasWithClientsAndCommunities}</b>
+                  <b>{overlap.summary.areasWithClientsAndCommunities.toLocaleString("ro-RO")}</b>
                   <span>
-                    din {overlap.summary.areasWithClients} zone cu clienți au și
+                    din {overlap.summary.areasWithClients.toLocaleString("ro-RO")} zone cu clienți au și
                     comunități
                   </span>
                 </div>
                 <div>
-                  <b>{overlap.summary.clientsInCommunityAreas}</b>
+                  <b>{overlap.summary.clientsInCommunityAreas.toLocaleString("ro-RO")}</b>
                   <span>
-                    din {overlap.summary.clientsTotal} clienți sunt în zone cu
+                    din {overlap.summary.clientsTotal.toLocaleString("ro-RO")} clienți sunt în zone cu
                     comunități
                   </span>
                 </div>
                 <div>
-                  <b>{overlap.summary.clientsInsideCommunityShapes}</b>
+                  <b>{overlap.summary.clientsInsideCommunityShapes.toLocaleString("ro-RO")}</b>
                   <span>clienți chiar în perimetrul unei comunități</span>
                 </div>
                 {overlap.summary.amountTotal > 0 &&
@@ -1521,7 +1778,7 @@ export default function App({
                   localitate/județ și nu sunt incluși.
                 </p>
               )}
-              <div className="legend small">
+              <div className="legend small overlap-legend">
                 <span>
                   <i style={{ background: "#10b981" }} /> clienți + comunități
                 </span>
@@ -1539,18 +1796,20 @@ export default function App({
                       exportCSV("suprapunere", overlapRows(overlap.rows))
                     }
                   >
-                    Export CSV
+                    <Icon name="download" size={13} />
+                    <span>Export CSV</span>
                   </button>
                   <button
                     onClick={() =>
                       exportXLSX("suprapunere", overlapRows(overlap.rows))
                     }
                   >
-                    Export Excel
+                    <Icon name="download" size={13} />
+                    <span>Export Excel</span>
                   </button>
                 </div>
               )}
-              <div className="table-wrap">
+              <div className="table-wrap overlap-table-wrap">
                 <table>
                   <thead>
                     <tr>
@@ -1581,14 +1840,14 @@ export default function App({
                         }
                       >
                         <td>
-                          {r.label}
+                          <b>{r.label}</b>
                           {r.siruta && (
                             <span className="muted small"> · {r.siruta}</span>
                           )}
                         </td>
-                        <td>{r.communities || ""}</td>
-                        <td>{r.entrepreneurs || ""}</td>
-                        <td>{r.clients || ""}</td>
+                        <td>{r.communities || "—"}</td>
+                        <td>{r.entrepreneurs || "—"}</td>
+                        <td>{r.clients || "—"}</td>
                       </tr>
                     ))}
                   </tbody>

@@ -8,6 +8,7 @@ import { manualSummaryCSV } from "@/lib/countrySummary";
 import { parseNum, validLatLng } from "@/lib/geo";
 import type { Store } from "@/lib/useStore";
 import Dialog from "./Dialog";
+import Icon from "./Icon";
 
 export type ManualTarget = CollectionName | "summary";
 const summaryFields: FieldDef[] = [
@@ -77,15 +78,19 @@ export default function ManualEntryDialog({ store, initialTarget, onSaved, onClo
 
   return <Dialog labelledBy="manual-entry-title" onClose={close}>
     <form className="modal wide" onSubmit={submit}>
-      <h2 id="manual-entry-title">Adaugă manual</h2>
+      <div className="modal-head-block">
+        <span className="modal-kicker">Introducere directă</span>
+        <h2 id="manual-entry-title">Adaugă manual</h2>
+        <p className="muted small">{target === "communities" ? "Completați coordonatele sau o localitate / un cod SIRUTA din nomenclator. Pentru limite de stradă sau cartier, folosiți desenarea pe hartă." : target === "summary" ? "Creați un sumar separat pentru o țară. Totalul localităților se calculează din cele patru categorii; populația necunoscută rămâne N/D." : "Câmpurile marcate cu * sunt obligatorii. Datele se salvează direct în baza de date."}</p>
+      </div>
       <label>Tip de înregistrare<select disabled={saving} value={target} onChange={(event) => { setTarget(event.target.value as ManualTarget); setValues(defaults()); setError(null); }}>
         {(Object.entries(COLLECTION_LABELS) as [CollectionName, string][]).map(([key, label]) => <option key={key} value={key}>{label}</option>)}<option value="summary">Sumar REDI pe țară</option>
       </select></label>
-      <p className="muted small">{target === "communities" ? "Completați coordonatele sau o localitate / un cod SIRUTA din nomenclator. Pentru limite de stradă sau cartier, folosiți desenarea pe hartă." : target === "summary" ? "Creați un sumar separat pentru o țară. Totalul localităților se calculează din cele patru categorii; populația necunoscută rămâne N/D." : "Câmpurile marcate cu * sunt obligatorii. Datele se salvează direct în baza de date."}</p>
-      <fieldset disabled={saving} className="manual-fields">{fields.map(renderField)}</fieldset>
-      {target === "summary" && <p className="small">Total localități: {["confirmed", "proposed", "toValidate", "belowThreshold"].reduce((sum, key) => sum + (Number(values[key]) || 0), 0).toLocaleString("ro-RO")}</p>}
+      <fieldset disabled={saving} className="editor-section form-fieldset"><div className="manual-fields">{fields.map(renderField)}</div></fieldset>
+      {target === "summary" && <p className="preview">Total localități: <b>{["confirmed", "proposed", "toValidate", "belowThreshold"].reduce((sum, key) => sum + (Number(values[key]) || 0), 0).toLocaleString("ro-RO")}</b></p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions"><button type="button" disabled={saving} onClick={close}>Renunță</button><button type="submit" className="primary" disabled={saving}>{saving ? "Se salvează…" : "Salvează înregistrarea"}</button></div>
+      <button type="button" className="modal-close" aria-label="Închide fereastra" disabled={saving} onClick={close}><Icon name="close" size={16} /></button>
     </form>
   </Dialog>;
 }

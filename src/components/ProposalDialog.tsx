@@ -3,6 +3,7 @@ import { useClassifications } from "@/lib/classifications";
 import { useState } from "react";
 import type { Geometry } from "geojson";
 import Dialog from "./Dialog";
+import Icon from "./Icon";
 import { COUNTRY_LABELS } from "@/lib/types";
 export interface ProposalFields {
   name: string;
@@ -99,26 +100,33 @@ export default function ProposalDialog({
           }
         }}
       >
-        <h2 id="proposal-title">
-          {reference ? "Propunerea a fost trimisă" : "Propune o comunitate"}
-        </h2>
+        <div className="modal-head-block">
+          <span className="modal-kicker">Contribuție publică</span>
+          <h2 id="proposal-title">
+            {reference ? "Propunerea a fost trimisă" : "Propune o comunitate"}
+          </h2>
+          {!reference && (
+            <p className="muted small">
+              Adaugă informații despre o comunitate. Evită numele persoanelor,
+              datele de contact și alte informații personale.
+            </p>
+          )}
+        </div>
         {reference ? (
           <>
             <p>
               Propunerea va fi verificată înainte de a intra în registru.
               Poziția nu este publicată automat.
             </p>
-            <p className="muted small">Referință: {reference}</p>
-            <button type="button" className="primary" onClick={onClose}>
-              Închide
-            </button>
+            <p className="preview">Referință înregistrare: <b>{reference}</b></p>
+            <div className="actions">
+              <button type="button" className="primary" onClick={onClose}>
+                Închide
+              </button>
+            </div>
           </>
         ) : (
           <>
-            <p className="muted small">
-              Adaugă informații despre o comunitate. Evită numele persoanelor,
-              datele de contact și alte informații personale.
-            </p>
             <label>
               Numele comunității
               <input
@@ -204,9 +212,12 @@ export default function ProposalDialog({
               </div>
             )}
             {!geometry && (
-              <button type="button" onClick={() => onDraw(f)}>
-                Desenează limita pe hartă
-              </button>
+              <div className="btn-row">
+                <button type="button" onClick={() => onDraw(f)}>
+                  <Icon name="polygon" size={14} />
+                  <span>Desenează limita pe hartă</span>
+                </button>
+              </div>
             )}
             <label>
               Descriere
@@ -251,6 +262,15 @@ export default function ProposalDialog({
             </div>
           </>
         )}
+        <button
+          type="button"
+          className="modal-close"
+          aria-label="Închide fereastra"
+          disabled={busy}
+          onClick={onClose}
+        >
+          <Icon name="close" size={16} />
+        </button>
       </form>
     </Dialog>
   );

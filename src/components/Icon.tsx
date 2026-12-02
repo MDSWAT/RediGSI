@@ -22,7 +22,10 @@ export type IconName =
   | "filter"
   | "spark"
   | "shield"
-  | "external";
+  | "external"
+  | "tag"
+  | "mail"
+  | "check";
 
 const paths: Record<IconName, string> = {
   menu: "M4 6h16M4 12h16M4 18h16",
@@ -47,6 +50,9 @@ const paths: Record<IconName, string> = {
   spark: "M3 3v18h18M7 14l4-4 4 3 5-6",
   shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z",
   external: "M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
+  tag: "M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82ZM7 7h.01",
+  mail: "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm18 2-10 6L2 7",
+  check: "M20 6 9 17l-5-5",
 };
 
 export function BrandLogo({ size = 22 }: { size?: number }) {

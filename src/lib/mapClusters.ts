@@ -20,7 +20,7 @@ export function createPointIndex(points: ClusterPoint[]) {
       properties: { id: p.id },
     }));
   return new Supercluster<{ id: string }>({
-    radius: 48,
+    radius: 64,
     maxZoom: 19,
     minPoints: 2,
   }).load(features);

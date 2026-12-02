@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { createClient } from "@/utils/supabase/client";
 import Dialog from "./Dialog";
+import Icon, { BrandLogo } from "./Icon";
 
 /** Passwordless sign-in: a one-time code is emailed from the organisation's mailbox. */
 export default function AuthDialog({
@@ -16,24 +17,22 @@ export default function AuthDialog({
   const [step, setStep] = useState<"email" | "code">("email");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [resent, setResent] = useState(false);
 
-  const requestCode = async () => {
+  const requestCode = async (isResend = false) => {
     setBusy(true);
     setError("");
-    setNotice("");
+    setResent(false);
     try {
       const r = await fetch("/api/auth/email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email: email.trim() }),
       });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error ?? "Codul nu a putut fi trimis.");
       setStep("code");
-      setNotice(
-        `Dacă ${email} are acces, ai primit un cod pe email. Verifică și folderul Spam.`,
-      );
+      if (isResend) setResent(true);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -44,67 +43,48 @@ export default function AuthDialog({
   return (
     <Dialog labelledBy="auth-title" onClose={onClose}>
       <form
-        className="modal"
+        className="modal auth-modal"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (step === "email") return void requestCode();
+          if (step === "email") return void requestCode(false);
           setBusy(true);
           setError("");
           try {
             const { error } = await createClient().auth.verifyOtp({
-              email,
+              email: email.trim(),
               token: code.trim(),
               type: "email",
             });
             if (error) throw error;
             onSuccess();
           } catch {
-            setError("Cod invalid sau expirat. Cere un cod nou.");
+            setError("Cod invalid sau expirat. Verifică cifrele sau cere un cod nou.");
           } finally {
             setBusy(false);
           }
         }}
       >
-        <h2 id="auth-title">Intră în spațiul de lucru</h2>
-        <p className="muted small">
-          {step === "email"
-            ? "Introdu adresa de email. Îți trimitem un cod de autentificare, fără parolă. Accesul este acordat de administrator."
-            : notice}
-        </p>
-        {step === "email" ? (
-          <label>
-            Email
-            <input
-              type="email"
-              autoComplete="email"
-              required
-              autoFocus
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-        ) : (
-          <label>
-            Cod primit pe email
-            <input
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]{6,10}"
-              maxLength={10}
-              required
-              autoFocus
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-            />
-          </label>
-        )}
-        {error && (
-          <p className="error" role="alert">
-            {error}
+        <div className="auth-header">
+          <span className="auth-brand-badge" aria-hidden="true">
+            <BrandLogo size={26} />
+          </span>
+          <span className="auth-kicker">
+            {step === "email" ? "Acces securizat · RediGSI" : "Pasul 2 din 2 · Verificare"}
+          </span>
+          <h2 id="auth-title">
+            {step === "email" ? "Intră în spațiul de lucru" : "Introdu codul primit"}
+          </h2>
+          <p className="auth-subtitle">
+            {step === "email"
+              ? "Primești pe email un cod unic de autentificare, fără parolă."
+              : "Dacă adresa are acces în registru, codul ajunge în câteva secunde. Verifică și folderul Spam."}
           </p>
-        )}
-        <div className="actions">
-          {step === "code" && (
+        </div>
+
+        {step === "code" && (
+          <div className="auth-email-pill">
+            <Icon name="mail" size={14} />
+            <span title={email.trim()}>{email.trim()}</span>
             <button
               type="button"
               disabled={busy}
@@ -112,27 +92,100 @@ export default function AuthDialog({
                 setStep("email");
                 setCode("");
                 setError("");
+                setResent(false);
               }}
             >
-              Altă adresă
+              Schimbă
             </button>
+          </div>
+        )}
+
+        <div className="auth-body">
+          {step === "email" ? (
+            <label className="auth-field">
+              <span>Adresă de email</span>
+              <div className="auth-input-wrap">
+                <Icon name="mail" size={16} />
+                <input
+                  type="email"
+                  autoComplete="email"
+                  placeholder="nume@organizatie.org"
+                  required
+                  autoFocus
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
+            </label>
+          ) : (
+            <label className="auth-field">
+              <span>Cod unic de autentificare</span>
+              <input
+                className="auth-otp-input"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="••••••"
+                pattern="[0-9]{6,10}"
+                maxLength={10}
+                required
+                autoFocus
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              />
+            </label>
           )}
-          {step === "code" && (
-            <button type="button" disabled={busy} onClick={() => void requestCode()}>
-              Retrimite codul
-            </button>
+
+          {resent && !error && (
+            <p className="auth-resent" role="status">
+              <Icon name="check" size={14} />
+              <span>Am trimis un cod nou pe email.</span>
+            </p>
           )}
-          <button type="button" onClick={onClose}>
-            Renunță
-          </button>
-          <button className="primary" disabled={busy}>
-            {busy
-              ? "Se procesează…"
-              : step === "email"
-                ? "Trimite codul"
-                : "Autentificare"}
+
+          {error && (
+            <p className="error auth-error" role="alert">
+              {error}
+            </p>
+          )}
+
+          <button className="primary auth-submit" disabled={busy}>
+            <span>
+              {busy
+                ? "Se procesează…"
+                : step === "email"
+                  ? "Continuă cu emailul"
+                  : "Autentificare"}
+            </span>
+            {!busy && <Icon name="arrow" size={15} />}
           </button>
         </div>
+
+        {step === "email" ? (
+          <div className="auth-footer-note">
+            <Icon name="shield" size={14} />
+            <span>Accesul în spațiul intern este acordat de un administrator REDI.</span>
+          </div>
+        ) : (
+          <div className="auth-resend-row">
+            <span>Nu a ajuns codul?</span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void requestCode(true)}
+            >
+              Retrimite codul
+            </button>
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="auth-close"
+          aria-label="Închide fereastra de autentificare"
+          onClick={onClose}
+        >
+          <Icon name="close" size={16} />
+        </button>
       </form>
     </Dialog>
   );

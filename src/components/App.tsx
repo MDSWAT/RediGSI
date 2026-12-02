@@ -1523,10 +1523,10 @@ export default function App({
               )}
               <div className="legend small">
                 <span>
-                  <i style={{ background: "#16a34a" }} /> clienți + comunități
+                  <i style={{ background: "#10b981" }} /> clienți + comunități
                 </span>
                 <span>
-                  <i style={{ background: "#ea580c" }} /> doar clienți
+                  <i style={{ background: "#f97316" }} /> doar clienți
                 </span>
                 <span>
                   <i style={{ background: "#64748b" }} /> doar comunități
@@ -1688,8 +1688,10 @@ export default function App({
                   title="Etichetele apar la niveluri de zoom apropiate"
                   onClick={() => setShowLabels((v) => !v)}
                 >
+                  <Icon name="tag" size={14} />
                   <span>Etichete</span>
                 </button>
+                <span className="map-toolbar-sep" aria-hidden="true" />
                 <button onClick={fitAll}>
                   <Icon name="fit" size={14} />
                   <span>Vezi tot</span>
@@ -1769,45 +1771,54 @@ export default function App({
               <summary>
                 <span className="legend-dots" aria-hidden="true">
                   <i className="key-validated" />
+                  <i className="key-pending" />
                   <i className="key-proposed" />
-                  <i className="key-entrepreneur" />
                 </span>
                 <span>Legendă</span>
                 <Icon name="chevron" size={13} />
               </summary>
               <div className="legend-items">
-                <span className="boundary-legend-note">
-                  Contur administrativ · linii lungi = zonă mai largă; scurte =
-                  propusă
-                </span>
-                <span>
-                  <i className="key-validated" />
-                  Validate
-                </span>
-                <span>
-                  <i className="key-proposed" />
-                  Propuse
-                </span>
-                <span>
-                  <i className="key-pending" />
-                  De validat
-                </span>
-                <span>
-                  <i className="key-below" />
-                  Sub prag
-                </span>
-                <span>
-                  <i className="key-mixed" />
-                  Statusuri mixte
-                </span>
-                <span>
-                  <i className="key-entrepreneur" />
-                  Antreprenori
-                </span>
-                <span>
-                  <i className="key-client" />
-                  Clienți
-                </span>
+                <div className="legend-section">
+                  <b className="legend-heading">Statut comunități</b>
+                  <div className="legend-grid">
+                    <span>
+                      <i className="swatch-area key-validated" />
+                      Validate
+                    </span>
+                    <span>
+                      <i className="swatch-area key-pending" />
+                      De validat
+                    </span>
+                    <span>
+                      <i className="swatch-area swatch-dashed key-proposed" />
+                      Propuse
+                    </span>
+                    <span>
+                      <i className="swatch-area key-below" />
+                      Sub prag
+                    </span>
+                    <span>
+                      <i className="swatch-area key-mixed" />
+                      Statusuri mixte
+                    </span>
+                  </div>
+                </div>
+                <div className="legend-section">
+                  <b className="legend-heading">Rețea & contururi</b>
+                  <div className="legend-grid">
+                    <span>
+                      <i className="key-entrepreneur" />
+                      Antreprenori
+                    </span>
+                    <span>
+                      <i className="key-client" />
+                      Clienți
+                    </span>
+                  </div>
+                  <p className="boundary-legend-note">
+                    Contur administrativ · linie întreruptă lungă = zonă regională; scurtă = propusă
+                  </p>
+                </div>
               </div>
             </details>
           </>

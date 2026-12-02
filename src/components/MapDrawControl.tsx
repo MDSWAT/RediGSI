@@ -45,9 +45,9 @@ export default function DrawControl({
       /* language pack missing – keep English */
     }
     map.pm.setGlobalOptions({
-      templineStyle: { color: "#f07400" },
-      hintlineStyle: { color: "#f07400", dashArray: "5,5" },
-      pathOptions: { color: "#f07400" },
+      templineStyle: { color: "#2563eb", weight: 2.5 },
+      hintlineStyle: { color: "#2563eb", dashArray: "5,5", weight: 2 },
+      pathOptions: { color: "#2563eb", fillColor: "#3b82f6", fillOpacity: 0.16, weight: 2.5 },
     });
 
     const handler = (e: { layer: L.Layer }) => {

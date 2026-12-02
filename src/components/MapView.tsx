@@ -78,16 +78,16 @@ const esc = (s: unknown) =>
   );
 
 const COLORS = {
-  validat: "#336e63",
-  propus: "#bf661c",
-  de_validat: "#ca7e31",
-  sub_prag: "#64748b",
-  selected: "#1d4ed8",
-  mixed: "#9c9ca6",
-  entrepreneur: "#386d9b",
-  client: "#a95068",
-  both: "#16a34a",
-  clientsOnly: "#ea580c",
+  validat: "#0d9488",
+  propus: "#d97706",
+  de_validat: "#6366f1",
+  sub_prag: "#94a3b8",
+  selected: "#2563eb",
+  mixed: "#64748b",
+  entrepreneur: "#0284c7",
+  client: "#e11d48",
+  both: "#10b981",
+  clientsOnly: "#f97316",
   communitiesOnly: "#64748b",
 };
 
@@ -175,12 +175,14 @@ const emptyFeatures: FeatureCollection = { type: "FeatureCollection", features: 
 function CommunityGeoJSON({
   data,
   recordsById,
+  selectedId,
   style,
   informationLabel,
   ...props
 }: ComponentProps<typeof GeoJSON> & {
   data: FeatureCollection;
   recordsById: Map<string, Community>;
+  selectedId?: string;
   informationLabel?: (records: Community[]) => ReactNode;
 }) {
   const map = useMap();
@@ -189,7 +191,10 @@ function CommunityGeoJSON({
     return [[bounds.getSouth(), bounds.getWest()], [bounds.getNorth(), bounds.getEast()]] as [[number, number], [number, number]];
   };
   const [viewport, setViewport] = useState(viewportBounds);
-  useMapEvents({ moveend: () => setViewport(viewportBounds()) });
+  useMapEvents({
+    moveend: () => setViewport(viewportBounds()),
+    zoomend: () => setViewport(viewportBounds()),
+  });
   const index = useMemo(
     () => createViewportIndex(data.features.filter((f) => f.geometry), (f) => f.geometry),
     [data],
@@ -198,6 +203,7 @@ function CommunityGeoJSON({
   const layer = useRef<L.GeoJSON>(null);
   const layers = useRef(new Map<string, { layer: L.GeoJSON; geometry: Geometry; records: (Community | undefined)[] }>());
   const previousStyle = useRef(style);
+  const previousSelected = useRef(selectedId);
   useEffect(() => {
     const parent = layer.current;
     if (!parent) return;
@@ -227,17 +233,28 @@ function CommunityGeoJSON({
     if (style && previousStyle.current !== style) {
       for (const entry of layers.current.values()) entry.layer.setStyle(style);
     }
+    const selectionChanged = previousSelected.current !== selectedId;
     previousStyle.current = style;
-    if (orderChanged) {
+    previousSelected.current = selectedId;
+    if (orderChanged || selectionChanged) {
       const bringForward = (child: L.Layer) => {
         if (child instanceof L.LayerGroup) child.eachLayer(bringForward);
         else if (child instanceof L.Path) child.bringToFront();
       };
-      for (const feature of visible) {
+      const rank = (feature: Feature) => {
+        const ids: string[] = feature.properties?.ids ?? [];
+        if (selectedId && ids.includes(selectedId)) return 3;
+        const recs = ids.map((rid) => recordsById.get(rid)).filter(Boolean) as Community[];
+        if (recs.every((r) => r.status === "sub_prag")) return 0;
+        if (recs.some((r) => r.status === "validat")) return 2;
+        return 1;
+      };
+      const ordered = [...visible].sort((a, b) => rank(a) - rank(b));
+      for (const feature of ordered) {
         layers.current.get(String(feature.id))?.layer.eachLayer(bringForward);
       }
     }
-  }, [visible, recordsById, props, style]);
+  }, [visible, recordsById, selectedId, props, style]);
   return (
     <>
       <GeoJSON {...props} ref={layer} data={emptyFeatures} />
@@ -290,54 +307,73 @@ function communityTooltip(records: Community[], entrepreneurs: Map<string, numbe
     : "";
   if (records.length > 1)
     return `<div class="community-tt">
-      <strong>${esc(c.boundary?.name ?? c.name)}</strong>
-      <div class="tt-sub">${records.length} comunități în acest contur</div>
+      <div class="tt-head">
+        <strong>${esc(c.boundary?.name ?? c.name)}</strong>
+        <span class="tt-badge status-mixed">${records.length} comunități</span>
+      </div>
+      <div class="tt-sub">Contur administrativ comun</div>
       <ul>${records
         .slice(0, 8)
-        .map((r) => `<li><span class="tt-dot status-${esc(r.status)}"></span>${esc(r.name)} · ${esc(STATUS_LABELS[r.status])}${r.extra?.["Romi recens."] ? ` · ${esc(r.extra["Romi recens."])} romi` : ""}</li>`)
-        .join("")}${records.length > 8 ? `<li>… și încă ${records.length - 8}</li>` : ""}</ul>
+        .map((r) => `<li><span class="tt-dot status-${esc(r.status)}"></span><b>${esc(r.name)}</b> <span>· ${esc(STATUS_LABELS[r.status])}${r.extra?.["Romi recens."] ? ` · ${esc(r.extra["Romi recens."])} romi` : ""}</span></li>`)
+        .join("")}${records.length > 8 ? `<li class="tt-more">… și încă ${records.length - 8} comunități</li>` : ""}</ul>
       ${boundary}
-      <div class="tt-hint">Click pentru a alege o localitate.</div>
+      <div class="tt-hint">Click pentru a alege o localitate</div>
     </div>`;
   const extras = TOOLTIP_FIELDS.map((k) => row(k, c.extra?.[k])).join("");
   return `<div class="community-tt">
-    <strong>${esc(c.name)}</strong>
-    <div class="tt-sub"><span class="tt-dot status-${esc(c.status)}"></span>${esc(STATUS_LABELS[c.status])} · ${esc(KIND_LABELS[c.kind])}</div>
-    ${place ? `<div class="tt-place">${esc(place)}</div>` : ""}
-    ${row("Clasificare", c.classification)}
-    ${row("SIRUTA", c.siruta)}
-    ${row("Populație estimată", c.population)}
-    ${extras}
-    ${entrepreneurs.has(c.id) ? row("Antreprenori", entrepreneurs.get(c.id)) : ""}
-    ${row("Sursă", SOURCE_LABELS[c.source])}
-    ${c.extra?._sourceSheet ? row("Foaie sursă", `${c.extra._sourceSheet}${c.extra._sourceRow ? `, rând ${c.extra._sourceRow}` : ""}`) : ""}
+    <div class="tt-head">
+      <strong>${esc(c.name)}</strong>
+      <span class="tt-badge status-${esc(c.status)}">${esc(STATUS_LABELS[c.status])}</span>
+    </div>
+    <div class="tt-sub">${esc(KIND_LABELS[c.kind])}${place ? ` · ${esc(place)}` : ""}</div>
+    <div class="tt-rows">
+      ${row("Clasificare", c.classification)}
+      ${row("SIRUTA", c.siruta)}
+      ${row("Populație estimată", c.population)}
+      ${extras}
+      ${entrepreneurs.has(c.id) ? row("Antreprenori", entrepreneurs.get(c.id)) : ""}
+      ${row("Sursă", SOURCE_LABELS[c.source])}
+      ${c.extra?._sourceSheet ? row("Foaie sursă", `${c.extra._sourceSheet}${c.extra._sourceRow ? `, rând ${c.extra._sourceRow}` : ""}`) : ""}
+    </div>
     ${boundary}
   </div>`;
 }
 
 /**
- * Canvas renderer that understands hatch fills: a path whose fillColor is "url(#hatch-<tone>)" is
- * filled with diagonal stripes in that tone's colour. Keeping every outline on one canvas stays fast
- * with thousands of outlines, where an SVG pattern layer would make panning and zooming sluggish.
+ * Canvas renderer that understands crisp HiDPI hatch fills and outer selection halos:
+ * keeping every outline on one canvas stays fast with thousands of outlines.
  */
-const hatchTiles = new Map<string, HTMLCanvasElement>();
+const hatchTiles = new Map<string, { tile: HTMLCanvasElement; dpr: number }>();
 function hatchTile(color: string) {
-  let tile = hatchTiles.get(color);
-  if (!tile) {
-    tile = document.createElement("canvas");
-    tile.width = tile.height = 8;
+  const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+  const key = `${color}@${dpr}`;
+  let cached = hatchTiles.get(key);
+  if (!cached) {
+    const step = 9;
+    const size = Math.round(step * dpr);
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = size;
     const g = tile.getContext("2d")!;
+    g.globalAlpha = 0.22;
+    g.fillStyle = color;
+    g.fillRect(0, 0, size, size);
+    g.globalAlpha = 0.72;
     g.strokeStyle = color;
-    g.lineWidth = 2.5;
+    g.lineWidth = Math.max(1, 1.15 * dpr);
     g.beginPath();
-    for (const [x1, y1, x2, y2] of [[-4, 4, 4, -4], [0, 8, 8, 0], [4, 12, 12, 4]]) {
+    for (const [x1, y1, x2, y2] of [
+      [-size * 0.5, size * 0.5, size * 0.5, -size * 0.5],
+      [0, size, size, 0],
+      [size * 0.5, size * 1.5, size * 1.5, size * 0.5],
+    ]) {
       g.moveTo(x1, y1);
       g.lineTo(x2, y2);
     }
     g.stroke();
-    hatchTiles.set(color, tile);
+    cached = { tile, dpr };
+    hatchTiles.set(key, cached);
   }
-  return tile;
+  return cached;
 }
 type CanvasCircle = L.CircleMarker & {
   _point: L.Point;
@@ -354,84 +390,130 @@ const baseFillStroke = (L.Canvas.prototype as unknown as CanvasInternals)._fillS
 const baseUpdateCircle = (L.Canvas.prototype as unknown as CanvasInternals)._updateCircle;
 const HatchCanvas = L.Canvas.extend({
   _updateCircle(this: L.Canvas, layer: CanvasCircle) {
-    if (layer.options.className !== "entrepreneur-pin")
-      return baseUpdateCircle.call(this, layer);
     const canvas = this as unknown as CanvasInternals;
     if (!canvas._drawing || layer._empty()) return;
+    if (layer.options.className !== "entrepreneur-pin") {
+      const ctx = canvas._ctx;
+      ctx.save();
+      ctx.shadowColor = "rgba(15, 23, 42, 0.22)";
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 1;
+      baseUpdateCircle.call(this, layer);
+      ctx.restore();
+      return;
+    }
     const ctx = canvas._ctx;
     const { x, y } = layer._point;
     const r = layer._radius;
+    ctx.save();
+    ctx.shadowColor = "rgba(15, 23, 42, 0.26)";
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 2;
     ctx.beginPath();
     ctx.moveTo(x, y + r);
-    ctx.bezierCurveTo(x - r * 0.2, y + r * 0.7, x - r * 0.75, y + r * 0.2, x - r * 0.75, y - r * 0.25);
-    ctx.bezierCurveTo(x - r * 0.75, y - r * 1.25, x + r * 0.75, y - r * 1.25, x + r * 0.75, y - r * 0.25);
-    ctx.bezierCurveTo(x + r * 0.75, y + r * 0.2, x + r * 0.2, y + r * 0.7, x, y + r);
+    ctx.bezierCurveTo(x - r * 0.22, y + r * 0.68, x - r * 0.78, y + r * 0.18, x - r * 0.78, y - r * 0.26);
+    ctx.bezierCurveTo(x - r * 0.78, y - r * 1.24, x + r * 0.78, y - r * 1.24, x + r * 0.78, y - r * 0.26);
+    ctx.bezierCurveTo(x + r * 0.78, y + r * 0.18, x + r * 0.22, y + r * 0.68, x, y + r);
     ctx.closePath();
     canvas._fillStroke(ctx, layer);
+    ctx.restore();
     ctx.save();
     ctx.globalAlpha = 1;
     ctx.fillStyle = "#fff";
     ctx.beginPath();
-    ctx.arc(x, y - r * 0.25, r * 0.22, 0, Math.PI * 2);
+    ctx.arc(x, y - r * 0.26, r * 0.25, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   },
   _fillStroke(this: L.Canvas, ctx: CanvasRenderingContext2D, layer: L.Path) {
     const options = layer.options;
+    const isSelected = typeof options.className === "string" && options.className.includes("outline-selected");
+    if (isSelected && options.stroke !== false) {
+      ctx.save();
+      ctx.globalAlpha = 0.92;
+      ctx.lineWidth = (options.weight ?? 2.5) + 3;
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.setLineDash([]);
+      ctx.stroke();
+      ctx.restore();
+    }
     const tone = typeof options.fillColor === "string" && options.fillColor.match(/^url\(#hatch-(\w+)\)$/)?.[1];
     if (!tone) return baseFillStroke.call(this, ctx, layer);
     const original = options.fillColor;
     const color = COLORS[tone as keyof typeof COLORS] ?? options.color ?? "#000";
+    const { tile, dpr } = hatchTile(color);
+    const pattern = ctx.createPattern(tile, "repeat");
+    if (pattern && dpr !== 1 && typeof DOMMatrix !== "undefined") {
+      pattern.setTransform(new DOMMatrix().scale(1 / dpr, 1 / dpr));
+    }
     // ctx.fillStyle accepts a pattern; Leaflet assigns fillColor to it as is.
-    (options as { fillColor: unknown }).fillColor = ctx.createPattern(hatchTile(color), "repeat");
+    (options as { fillColor: unknown }).fillColor = pattern;
     baseFillStroke.call(this, ctx, layer);
     options.fillColor = original;
   },
 });
 
-/** Reports the zoom level after each zoom, so outline strokes can thin out when zoomed out. */
+/** Reports the zoom level on mount and after each zoom, so outline strokes scale smoothly. */
 function ZoomWatcher({ onZoom }: { onZoom: (zoom: number) => void }) {
   const map = useMapEvents({ zoomend: () => onZoom(map.getZoom()) });
+  useEffect(() => {
+    onZoom(map.getZoom());
+  }, [map, onZoom]);
   return null;
 }
 
-/** Outline stroke scale: hairlines at country level, full weight from city level. */
+/** Outline stroke scale: whisper-fine hairlines at country overview, crisp borders at city zoom. */
 function strokeScale(zoom: number) {
-  return zoom <= 5 ? 0.35 : zoom <= 6 ? 0.5 : zoom <= 7 ? 0.7 : zoom <= 8 ? 0.85 : 1;
+  return zoom <= 5 ? 0.28 : zoom <= 6 ? 0.42 : zoom <= 7 ? 0.68 : zoom <= 9 ? 0.92 : 1.12;
 }
 
 function communityPopup(c: Community, entrepreneurs: number) {
+  const place = [c.locality, c.county, COUNTRY_LABELS[c.country] ?? c.country].filter(Boolean).join(", ");
+  const extraRows = [
+    "Pop. totala",
+    "Romi recens.",
+    "Romi alte surse",
+    "Prag REDI",
+    "campanie REDI health",
+  ]
+    .filter((k) => c.extra?.[k])
+    .map((k) => `<div class="pop-row"><span>${esc(k)}</span><b>${esc(c.extra![k])}</b></div>`)
+    .join("");
   return `<div class="pop">
-    <strong>${esc(c.name)}</strong>
-    <div>${esc(KIND_LABELS[c.kind])} · ${esc(STATUS_LABELS[c.status])}</div>
-    <div>${esc([c.locality, c.county, c.country].filter(Boolean).join(", "))}</div>
-    ${c.siruta ? `<div>SIRUTA: ${esc(c.siruta)}</div>` : ""}
-    ${c.population ? `<div>Populație estimată: ${esc(c.population)}</div>` : ""}
-    <div>Antreprenori: ${entrepreneurs}</div>
-    <div class="muted">Sursa: ${esc(SOURCE_LABELS[c.source])}</div>
-    ${c.boundary ? `<div><b>${esc(BOUNDARY_SCOPE_LABELS[c.boundary.scope])}: ${esc(c.boundary.name)}</b></div><div class="muted">Limită administrativă · sursă ${esc(c.boundary.year)}. Nu reprezintă granița comunității Roma.</div>` : c.locationAccuracy ? '<div class="muted">Centre orientativ, nu limite ale comunității.</div>' : ""}
-    ${[
-      "Pop. totala",
-      "Romi recens.",
-      "Romi alte surse",
-      "Prag REDI",
-      "campanie REDI health",
-    ]
-      .filter((k) => c.extra?.[k])
-      .map((k) => `<div>${esc(k)}: ${esc(c.extra![k])}</div>`)
-      .join("")}
-    <div class="muted">Toate detaliile sunt disponibile în panoul comunității.</div>
+    <div class="pop-head">
+      <strong>${esc(c.name)}</strong>
+      <span class="tt-badge status-${esc(c.status)}">${esc(STATUS_LABELS[c.status])}</span>
+    </div>
+    <div class="pop-sub">${esc(KIND_LABELS[c.kind])}${place ? ` · ${esc(place)}` : ""}</div>
+    <div class="pop-rows">
+      ${c.siruta ? `<div class="pop-row"><span>SIRUTA</span><b>${esc(c.siruta)}</b></div>` : ""}
+      ${c.population ? `<div class="pop-row"><span>Populație estimată</span><b>${esc(c.population)}</b></div>` : ""}
+      <div class="pop-row"><span>Antreprenori</span><b>${entrepreneurs}</b></div>
+      ${extraRows}
+      <div class="pop-row"><span>Sursă</span><b>${esc(SOURCE_LABELS[c.source])}</b></div>
+    </div>
+    ${c.boundary ? `<div class="pop-note"><b>${esc(BOUNDARY_SCOPE_LABELS[c.boundary.scope])}: ${esc(c.boundary.name)}</b><span>Limită administrativă · sursă ${esc(c.boundary.year)}. Nu reprezintă granița comunității Roma.</span></div>` : c.locationAccuracy ? '<div class="pop-note"><span>Centru orientativ, nu limite ale comunității.</span></div>' : ""}
+    <div class="pop-hint">Toate detaliile sunt disponibile în panoul comunității.</div>
   </div>`;
 }
+
+L.Popup.prototype.options.autoPanPaddingTopLeft = L.point(20, 64);
+L.Popup.prototype.options.autoPanPaddingBottomRight = L.point(20, 48);
 
 function MapView(props: Props) {
   const { db, selectedId, overlap } = props;
   const hatched = props.hatched === true;
-  const [zoom, setZoom] = useState(7);
+  const [zoom, setZoom] = useState(6);
   const stroke = strokeScale(zoom);
   const renderer = useMemo(() => new (HatchCanvas as unknown as typeof L.Canvas)({ padding: 0.5 }), []);
-  const restFill = (region: boolean, hatch = hatched) =>
-    hatch ? (region ? 0.35 : 0.6) : region ? 0.07 : 0.16;
+  const restFill = (region: boolean, below: boolean, hatch = hatched) => {
+    if (below) return hatch ? 0.16 : region ? 0.02 : 0.04;
+    if (hatch) return region ? 0.34 : 0.52;
+    const overviewBoost = zoom <= 6 ? 0.04 : 0;
+    return region ? 0.07 + overviewBoost * 0.5 : 0.16 + overviewBoost;
+  };
   const onSelect = useRef(props.onSelectCommunity);
   useEffect(() => {
     onSelect.current = props.onSelectCommunity;
@@ -498,29 +580,44 @@ function MapView(props: Props) {
         : mixed
           ? "mixed"
           : (c?.status ?? "validat");
-      // Outlines still awaiting validation are always hatched, so they stand out without the toggle.
-      const hatch = hatched || (!mixed && c?.status === "de_validat");
+      const below = !sel && !mixed && c?.status === "sub_prag";
+      const hatch = hatched;
       return {
         color: COLORS[tone],
         fillColor: hatch ? `url(#hatch-${tone})` : COLORS[tone],
-        weight: sel ? 3.5 * Math.max(stroke, 0.7) : 1.5 * stroke,
-        smoothFactor: zoom <= 7 ? 1.5 : 1,
-        opacity: sel ? 0.95 : 0.45 + 0.5 * stroke,
+        weight: sel
+          ? Math.max(2.4, 2.7 * Math.min(stroke + 0.2, 1.05))
+          : (below ? 0.95 : 1.35) * stroke,
+        lineJoin: "round" as const,
+        lineCap: "round" as const,
+        smoothFactor: zoom <= 7 ? 1.35 : 1,
+        opacity: sel
+          ? 1
+          : below
+            ? zoom <= 6
+              ? 0.14
+              : 0.22 + 0.22 * Math.min(stroke, 1)
+            : zoom <= 5
+              ? 0.24
+              : zoom <= 6
+                ? 0.34
+                : 0.5 + 0.38 * Math.min(stroke, 1),
         fillOpacity: sel
           ? hatch
-            ? 0.9
-            : 0.28
-          : restFill(c?.boundary?.scope === "region", hatch),
+            ? 0.88
+            : 0.22
+          : restFill(c?.boundary?.scope === "region", below, hatch),
         dashArray:
           c?.boundary && c.boundary.scope !== "locality"
-            ? "12 6"
+            ? "8 5"
             : c?.status === "propus"
-              ? "4 4"
+              ? "3 4"
               : undefined,
+        className: sel ? "outline-selected" : undefined,
       };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- restFill depends only on hatched
-    [byId, selectedId, hatched, stroke],
+    [byId, selectedId, hatched, stroke, zoom],
   );
   const styleRef = useRef(communityStyle);
   useEffect(() => {
@@ -635,6 +732,7 @@ function MapView(props: Props) {
             <CommunityGeoJSON
               data={communityFC}
               recordsById={byId}
+              selectedId={selectedId}
               informationLabel={props.showLabels ? informationLabel : undefined}
               pmIgnore
               attribution='Contururi: <a href="https://www.geoboundaries.org/">geoBoundaries</a> · Localizări: <a href="https://www.geonames.org/">GeoNames CC BY 4.0</a>'
@@ -644,13 +742,13 @@ function MapView(props: Props) {
                 const c = byId.get(f.properties?.ids?.[0]);
                 const sel = c?.id === selectedId;
                 return L.circleMarker(latlng, {
-                  radius: sel ? 11 : 8,
-                  weight: 2,
+                  radius: sel ? 10 : 7,
+                  weight: sel ? 2.5 : 2,
                   color: "#fff",
                   fillColor: sel
                     ? COLORS.selected
                     : COLORS[c?.status ?? "validat"],
-                  fillOpacity: 0.9,
+                  fillOpacity: 0.94,
                 });
               }}
               onEachFeature={(f, layer) => {
@@ -663,7 +761,7 @@ function MapView(props: Props) {
                 layer.bindTooltip(() => communityTooltip(records, entrepreneurCountRef.current), {
                   sticky: true,
                   direction: "top",
-                  offset: [0, -12],
+                  offset: [0, -14],
                   opacity: 1,
                   className: "community-tooltip",
                 });
@@ -672,23 +770,28 @@ function MapView(props: Props) {
                   const selected = () =>
                     records.some((r) => r.id === selectedRef.current);
                   layer.on("mouseover", () => {
-                    if (!selected())
+                    if (!selected()) {
+                      const base = styleRef.current(f);
                       layer.setStyle({
-                        weight: 3 * Math.max(styleRef.current(f).weight / 1.5, 0.7),
-                        fillOpacity: String(layer.options.fillColor).startsWith("url(") ? 0.9 : 0.3,
+                        weight: Math.max(2, base.weight + 0.85),
+                        opacity: 0.95,
+                        fillOpacity: String(layer.options.fillColor).startsWith("url(") ? 0.85 : 0.26,
                       });
+                    }
                   });
                   layer.on("mouseout", () => layer.setStyle(styleRef.current(f)));
                 }
                 if (records.length === 1) {
-                  layer.bindPopup(() =>
-                    communityPopup(c, entrepreneurCountRef.current.get(c.id) ?? 0),
+                  layer.bindPopup(
+                    () => communityPopup(c, entrepreneurCountRef.current.get(c.id) ?? 0),
+                    { autoPanPaddingTopLeft: [20, 64], autoPanPaddingBottomRight: [20, 48] },
                   );
+                  layer.on("popupopen", () => layer.closeTooltip());
                   layer.on("click", () => onSelect.current(c.id));
                 } else {
                   const content = document.createElement("div");
                   content.className = "boundary-popup";
-                  content.innerHTML = `<strong>${esc(label)}</strong>${c.boundary ? `<div>${esc(BOUNDARY_SCOPE_LABELS[c.boundary.scope])} · sursă ${esc(c.boundary.year)}</div><p>Nu reprezintă granița comunităților Roma.</p>` : ""}<p>Contur administrativ comun · ${records.length} înregistrări. Selectează o localitate pentru toate datele.</p><div class="boundary-choices">${records.map((r) => `<button type="button" data-community-id="${esc(r.id)}">${esc(r.name)}<span>${esc(STATUS_LABELS[r.status])}${r.extra?._sourceRow ? ` · rând ${esc(r.extra._sourceRow)}` : ""}</span></button>`).join("")}</div>`;
+                  content.innerHTML = `<div class="pop-head"><strong>${esc(label)}</strong><span class="tt-badge status-mixed">${records.length} înregistrări</span></div>${c.boundary ? `<div class="pop-sub">${esc(BOUNDARY_SCOPE_LABELS[c.boundary.scope])} · sursă ${esc(c.boundary.year)}</div>` : ""}<p class="pop-desc">Contur administrativ comun${c.boundary ? " (nu reprezintă granița comunităților Roma)" : ""}. Selectează o localitate:</p><div class="boundary-choices">${records.map((r) => `<button type="button" data-community-id="${esc(r.id)}"><b>${esc(r.name)}</b><span><i class="tt-dot status-${esc(r.status)}"></i>${esc(STATUS_LABELS[r.status])}${r.extra?._sourceRow ? ` · rând ${esc(r.extra._sourceRow)}` : ""}</span></button>`).join("")}</div>`;
                   content.addEventListener("click", (event) => {
                     const button = (
                       event.target as HTMLElement
@@ -698,7 +801,12 @@ function MapView(props: Props) {
                       onSelect.current(button.dataset.communityId);
                     }
                   });
-                  layer.bindPopup(content, { maxWidth: 340 });
+                  layer.bindPopup(content, {
+                    maxWidth: 340,
+                    autoPanPaddingTopLeft: [20, 64],
+                    autoPanPaddingBottomRight: [20, 48],
+                  });
+                  layer.on("popupopen", () => layer.closeTooltip());
                 }
               }}
             />
@@ -727,29 +835,40 @@ function MapView(props: Props) {
                       src={`/api/entrepreneur-photo?id=${encodeURIComponent(e.id)}&v=${encodeURIComponent(e.photoUpdatedAt)}`}
                       onError={(event) => { event.currentTarget.hidden = true; }} />
                   )}
-                  <strong>{e.name}</strong>
-                  {e.business && <div>{e.business}</div>}
-                  {e.sector && <div>Domeniu: {e.sector}</div>}
-                  {e.address && <div>{e.address}</div>}
-                  {e.approx && <div className="muted">Poziție orientativă, nu adresă exactă</div>}
-                  <div>
-                    {[e.locality, e.county, e.country]
-                      .filter(Boolean)
-                      .join(", ")}
+                  <div className="pop-head">
+                    <strong>{e.name}</strong>
+                    <span className="tt-badge status-entrepreneur">Antreprenor</span>
                   </div>
-                  {e.phone && <div>Tel: {e.phone}</div>}
-                  {e.email && <div>{e.email}</div>}
-                  <div className="muted">
-                    Comunitate: {communityName(e.communityId) ?? "—"}
+                  {(e.business || e.sector) && (
+                    <div className="pop-sub">
+                      {[e.business, e.sector].filter(Boolean).join(" · ")}
+                    </div>
+                  )}
+                  <div className="pop-rows">
+                    {e.address && <div className="pop-row"><span>Adresă</span><b>{e.address}</b></div>}
+                    {(e.locality || e.county || e.country) && (
+                      <div className="pop-row">
+                        <span>Localitate</span>
+                        <b>{[e.locality, e.county, e.country].filter(Boolean).join(", ")}</b>
+                      </div>
+                    )}
+                    {e.phone && <div className="pop-row"><span>Telefon</span><b>{e.phone}</b></div>}
+                    {e.email && <div className="pop-row"><span>Email</span><b>{e.email}</b></div>}
+                    <div className="pop-row">
+                      <span>Comunitate</span>
+                      <b>{communityName(e.communityId) ?? "—"}</b>
+                    </div>
+                    {e.extra &&
+                      Object.entries(e.extra)
+                        .slice(0, 6)
+                        .map(([k, v]) => (
+                          <div key={k} className="pop-row">
+                            <span>{k}</span>
+                            <b>{v}</b>
+                          </div>
+                        ))}
                   </div>
-                  {e.extra &&
-                    Object.entries(e.extra)
-                      .slice(0, 8)
-                      .map(([k, v]) => (
-                        <div key={k} className="muted">
-                          {k}: {v}
-                        </div>
-                      ))}
+                  {e.approx && <div className="pop-note"><span>Poziție orientativă, nu adresă exactă.</span></div>}
                 </div>
               )}
             />
@@ -762,20 +881,29 @@ function MapView(props: Props) {
               points={clientPoints}
               enabled={props.clusterPoints !== false}
               color={COLORS.client}
-              radius={4}
+              radius={5}
               label={(c) => c.name}
               popup={(c) => (
                 <div className="pop">
-                  <strong>{c.name}</strong>
-                  <div>Partener: {c.partner}</div>
-                  {c.amount !== undefined && (
-                    <div>Sumă: {c.amount.toLocaleString("ro-RO")}</div>
-                  )}
-                  {c.year && <div>An: {c.year}</div>}
-                  <div>
-                    {[c.locality, c.county, c.country]
-                      .filter(Boolean)
-                      .join(", ")}
+                  <div className="pop-head">
+                    <strong>{c.name}</strong>
+                    <span className="tt-badge status-client">Client</span>
+                  </div>
+                  <div className="pop-sub">Partener: {c.partner}</div>
+                  <div className="pop-rows">
+                    {c.amount !== undefined && (
+                      <div className="pop-row">
+                        <span>Sumă</span>
+                        <b>{c.amount.toLocaleString("ro-RO")}{c.currency ? ` ${c.currency}` : ""}</b>
+                      </div>
+                    )}
+                    {c.year && <div className="pop-row"><span>An</span><b>{c.year}</b></div>}
+                    {(c.locality || c.county || c.country) && (
+                      <div className="pop-row">
+                        <span>Localitate</span>
+                        <b>{[c.locality, c.county, c.country].filter(Boolean).join(", ")}</b>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -803,16 +931,16 @@ function MapView(props: Props) {
                     <CircleMarker
                       key={r.key}
                       center={[r.lat!, r.lng!]}
-                      radius={8 + 22 * Math.sqrt(r.clients / maxClients)}
+                      radius={7 + 20 * Math.sqrt(r.clients / maxClients)}
                       pathOptions={{
                         color,
-                        weight: 2,
+                        weight: 1.75,
                         fillColor: color,
-                        fillOpacity: 0.3,
+                        fillOpacity: 0.24,
                       }}
                     >
-                      <Tooltip>
-                        {r.label}: {r.communities} comunități · {r.clients}{" "}
+                      <Tooltip className="overlap-tooltip">
+                        <b>{r.label}</b> · {r.communities} comunități · {r.clients}{" "}
                         clienți
                       </Tooltip>
                     </CircleMarker>
@@ -840,10 +968,13 @@ function MapView(props: Props) {
             } as Feature
           }
           style={{
-            color: "#755ca8",
-            weight: 3,
-            dashArray: "6 4",
-            fillOpacity: 0.12,
+            color: "#7c3aed",
+            weight: 2.5,
+            lineJoin: "round",
+            lineCap: "round",
+            dashArray: "6 5",
+            fillColor: "#8b5cf6",
+            fillOpacity: 0.14,
           }}
         />
       )}

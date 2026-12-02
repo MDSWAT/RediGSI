@@ -104,6 +104,30 @@ function ClusterMembers<T extends ClusterPoint>({
   );
 }
 
+const clusterIconCache = new Map<string, L.DivIcon>();
+function getClusterIcon(color: string, count: number, text: string | number) {
+  const outer = Math.round(Math.min(48, 30 + Math.log2(Math.max(2, count)) * 2.1));
+  const inner = outer - 8;
+  const key = `${color}:${outer}:${text}`;
+  let icon = clusterIconCache.get(key);
+  if (!icon) {
+    const safeText = String(text).replace(
+      /[&<>"']/g,
+      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
+    );
+    const safeColor = color.replace(/[^#a-zA-Z0-9(),.% -]/g, "");
+    icon = L.divIcon({
+      className: "map-cluster-icon",
+      iconSize: [outer, outer],
+      iconAnchor: [outer / 2, outer / 2],
+      popupAnchor: [0, -inner / 2],
+      html: `<span class="map-cluster-halo" style="--cluster-color:${safeColor};width:${outer}px;height:${outer}px"><span class="map-cluster-core" style="width:${inner}px;height:${inner}px">${safeText}</span></span>`,
+    });
+    clusterIconCache.set(key, icon);
+  }
+  return icon;
+}
+
 // Popup portals otherwise build hidden details for every marker during every map render.
 function DeferredPopup({ children, offset }: { children: () => ReactNode; offset?: L.PointExpression }) {
   const [open, setOpen] = useState(false);
@@ -156,19 +180,13 @@ export default function PointClusterLayer<T extends ClusterPoint>({
         if ("cluster" in properties && properties.cluster) {
           const c = properties as ClusterProperties;
           return (
-            <CircleMarker
+            <Marker
               key={`cluster-${c.cluster_id}`}
-              center={[
+              position={[
                 node.geometry.coordinates[1],
                 node.geometry.coordinates[0],
               ]}
-              radius={Math.min(24, 14 + Math.log2(c.point_count) * 1.3)}
-              pathOptions={{
-                color: "#fff",
-                weight: 2,
-                fillColor: color,
-                fillOpacity: 0.92,
-              }}
+              icon={getClusterIcon(color, c.point_count, c.point_count_abbreviated)}
               eventHandlers={{
                 click: () => {
                   const zoom = Math.min(
@@ -187,14 +205,6 @@ export default function PointClusterLayer<T extends ClusterPoint>({
                 },
               }}
             >
-              <Tooltip
-                permanent
-                direction="center"
-                className="cluster-count"
-                opacity={1}
-              >
-                {c.point_count_abbreviated}
-              </Tooltip>
               <DeferredPopup>{() => (
                 <ClusterMembers
                   count={c.point_count}
@@ -205,7 +215,7 @@ export default function PointClusterLayer<T extends ClusterPoint>({
                   onSelect={onSelect}
                 />
               )}</DeferredPopup>
-            </CircleMarker>
+            </Marker>
           );
         }
         const p = byId.get((properties as { id: string }).id);

@@ -28,6 +28,7 @@ interface Props {
   geometry?: Geometry;
   existing?: Community;
   onSave: (c: Omit<Community, "id">) => Promise<void>;
+  onDelete?: () => Promise<void>;
   onCancel: () => void;
 }
 
@@ -36,6 +37,7 @@ export default function CommunityForm({
   geometry,
   existing,
   onSave,
+  onDelete,
   onCancel,
 }: Props) {
   const classifications = useClassifications();
@@ -262,6 +264,23 @@ export default function CommunityForm({
           </p>
         )}
         <div className="actions">
+          {existing && onDelete && (
+            <button
+              type="button"
+              className="danger modal-delete-btn"
+              disabled={saving}
+              onClick={() => {
+                setSaving(true);
+                setError("");
+                void onDelete()
+                  .catch((e: unknown) => setError(e instanceof Error ? e.message : "Ștergerea a eșuat."))
+                  .finally(() => setSaving(false));
+              }}
+            >
+              <Icon name="trash" size={14} />
+              <span>Șterge comunitatea</span>
+            </button>
+          )}
           <button type="button" disabled={saving} onClick={onCancel}>
             Renunță
           </button>

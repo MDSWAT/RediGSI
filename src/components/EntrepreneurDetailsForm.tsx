@@ -42,9 +42,10 @@ const fieldGroups: { title: string; items: { key: Field; label: string; type?: s
 ];
 const fields = fieldGroups.flatMap((g) => g.items);
 
-export default function EntrepreneurDetailsForm({ entrepreneur, onSave, onClose }: {
+export default function EntrepreneurDetailsForm({ entrepreneur, onSave, onDelete, onClose }: {
   entrepreneur: Entrepreneur;
   onSave: (patch: Patch) => Promise<void>;
+  onDelete?: () => Promise<void>;
   onClose: () => void;
 }) {
   const [values, setValues] = useState<Values>(() => ({
@@ -124,6 +125,23 @@ export default function EntrepreneurDetailsForm({ entrepreneur, onSave, onClose 
 
         {error && <p className="error" role="alert">{error}</p>}
         <div className="actions">
+          {onDelete && (
+            <button
+              type="button"
+              className="danger modal-delete-btn"
+              disabled={saving}
+              onClick={() => {
+                setSaving(true);
+                setError("");
+                void onDelete()
+                  .catch((e: unknown) => setError(e instanceof Error ? e.message : "Ștergerea a eșuat."))
+                  .finally(() => setSaving(false));
+              }}
+            >
+              <Icon name="trash" size={14} />
+              <span>Șterge antreprenorul</span>
+            </button>
+          )}
           <button type="button" disabled={saving} onClick={close}>Renunță</button>
           <button type="submit" className="primary" disabled={saving}>{saving ? "Se salvează…" : "Salvează"}</button>
         </div>

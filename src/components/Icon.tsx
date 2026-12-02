@@ -30,7 +30,8 @@ export type IconName =
   | "camera"
   | "edit"
   | "download"
-  | "refresh";
+  | "refresh"
+  | "trash";
 
 const paths: Record<IconName, string> = {
   menu: "M4 6h16M4 12h16M4 18h16",
@@ -63,6 +64,7 @@ const paths: Record<IconName, string> = {
   edit: "M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5Z",
   download: "M12 3v13m-5-5 5 5 5-5M4 17v4h16v-4",
   refresh: "M21 12a9 9 0 0 0-15.5-6.36L3 8m0-5v5h5M3 12a9 9 0 0 0 15.5 6.36L21 16m0 5v-5h-5",
+  trash: "M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14ZM10 11v6M14 11v6",
 };
 
 export function BrandLogo({ size = 22 }: { size?: number }) {

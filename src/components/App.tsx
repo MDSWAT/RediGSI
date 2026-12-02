@@ -275,6 +275,7 @@ export default function App({
     summaries.find((report) => report.id === summaryId) ?? summaries.at(-1);
   const [selectedId, setSelectedId] = useState<string>();
   const [selectedEntrepreneurId, setSelectedEntrepreneurId] = useState<string>();
+  const [selectedPartner, setSelectedPartner] = useState<string>();
   const [partnerQuery, setPartnerQuery] = useState("");
   const [focus, setFocus] = useState<Focus>();
   const [drawRequest, setDrawRequest] = useState<{
@@ -627,19 +628,38 @@ export default function App({
     return () => window.removeEventListener("keydown", cancel);
   }, [placingEntrepreneur, placementBusy]);
 
-  const removeCommunity = async (c: Community) => {
+  const removeCommunity = async (c: Community): Promise<boolean> => {
     if (
       !confirm(
-        `Arhivați comunitatea „${c.name}”? Poate fi restaurată din Administrare.`,
+        `Ștergeți comunitatea „${c.name}”? Poate fi restaurată din Administrare.`,
       )
     )
-      return;
+      return false;
     await store.remove("communities", [c.id]);
     const orphans = db.entrepreneurs
       .filter((e) => e.communityId === c.id)
       .map((e) => ({ id: e.id, communityId: "", communityLinkManual: false }));
     if (orphans.length) await store.update("entrepreneurs", orphans);
     if (selectedId === c.id) setSelectedId(undefined);
+    if (editing?.id === c.id) setEditing(null);
+    flash("Comunitate ștearsă.");
+    return true;
+  };
+
+  const removeEntrepreneur = async (e: Entrepreneur): Promise<boolean> => {
+    if (
+      !confirm(
+        `Ștergeți antreprenorul „${e.name}”? Poate fi restaurat din Administrare.`,
+      )
+    )
+      return false;
+    await store.remove("entrepreneurs", [e.id]);
+    if (selectedEntrepreneurId === e.id) setSelectedEntrepreneurId(undefined);
+    if (placingEntrepreneur === e.id) setPlacingEntrepreneur(undefined);
+    if (entrepreneurTarget?.id === e.id) setEntrepreneurTarget(undefined);
+    if (entrepreneurDetailsTarget?.id === e.id) setEntrepreneurDetailsTarget(undefined);
+    flash("Antreprenor șters.");
+    return true;
   };
 
   const fitAll = () => {
@@ -1150,8 +1170,19 @@ export default function App({
                       {canEdit(access) && (
                         <div className="li-actions">
                           <button onClick={() => setEditing(c)}>
-                            Editează detaliile
+                            <Icon name="edit" size={13} />
+                            <span>Editează detaliile</span>
                           </button>
+                          {isAdmin(access) && (
+                            <button
+                              type="button"
+                              className="danger"
+                              onClick={() => void removeCommunity(c)}
+                            >
+                              <Icon name="trash" size={13} />
+                              <span>Șterge</span>
+                            </button>
+                          )}
                         </div>
                       )}
                       {c.id === selectedId && canEdit(access) && (
@@ -1203,14 +1234,6 @@ export default function App({
                           {isAdmin(access) && (
                             <button onClick={() => setPublicationTarget(c)}>
                               Revizuiește publicarea
-                            </button>
-                          )}
-                          {isAdmin(access) && (
-                            <button
-                              className="danger"
-                              onClick={() => removeCommunity(c)}
-                            >
-                              Arhivează
                             </button>
                           )}
                         </div>
@@ -1569,6 +1592,16 @@ export default function App({
                             <Icon name="point" size={13} />
                             <span>Trage pe hartă</span>
                           </button>
+                          {isAdmin(access) && (
+                            <button
+                              type="button"
+                              className="danger"
+                              onClick={() => void removeEntrepreneur(e)}
+                            >
+                              <Icon name="trash" size={13} />
+                              <span>Șterge</span>
+                            </button>
+                          )}
                         </div>
                       )}
                     </li>
@@ -1643,29 +1676,82 @@ export default function App({
                           .slice(0, 2)
                           .map((w) => w[0]?.toUpperCase() ?? "")
                           .join("") || "P";
+                      const isPartnerOpen = selectedPartner === p;
+                      const partnerClients = isPartnerOpen
+                        ? filteredDB.clients.filter((c) => c.partner === p)
+                        : [];
                       return (
-                        <li key={p} className="partner-card">
-                          <div className="entrepreneur-card-head">
-                            <span className="entrepreneur-avatar partner-avatar" aria-hidden="true">
-                              <span>{monogram}</span>
-                            </span>
-                            <div className="entrepreneur-card-title">
-                              <div className="li-main">
-                                <b>{p}</b>
-                                <span className="badge client-pill">
-                                  {s.n.toLocaleString("ro-RO")} clienți
-                                </span>
-                              </div>
-                              <div className="entrepreneur-meta-row">
-                                <span>{s.located.toLocaleString("ro-RO")} pe hartă</span>
-                                {singleCurrency && (
-                                  <span className="community-chip">
-                                    {Math.round(s.amount).toLocaleString("ro-RO")} {singleCurrency}
+                        <li key={p} className={`partner-card${isPartnerOpen ? " selected" : ""}`}>
+                          <button
+                            type="button"
+                            className="record-select"
+                            aria-expanded={isPartnerOpen}
+                            onClick={() => setSelectedPartner(isPartnerOpen ? undefined : p)}
+                          >
+                            <div className="entrepreneur-card-head">
+                              <span className="entrepreneur-avatar partner-avatar" aria-hidden="true">
+                                <span>{monogram}</span>
+                              </span>
+                              <div className="entrepreneur-card-title">
+                                <div className="li-main">
+                                  <b>{p}</b>
+                                  <span className="badge client-pill">
+                                    {s.n.toLocaleString("ro-RO")} clienți
                                   </span>
-                                )}
+                                </div>
+                                <div className="entrepreneur-meta-row">
+                                  <span>{s.located.toLocaleString("ro-RO")} pe hartă</span>
+                                  {singleCurrency && (
+                                    <span className="community-chip">
+                                      {Math.round(s.amount).toLocaleString("ro-RO")} {singleCurrency}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             </div>
-                          </div>
+                          </button>
+                          {isPartnerOpen && partnerClients.length > 0 && (
+                            <ul className="partner-client-list" aria-label={`Clienți ${p}`}>
+                              {partnerClients.slice(0, 50).map((cl) => (
+                                <li key={cl.id}>
+                                  <button
+                                    type="button"
+                                    className="partner-client-select"
+                                    disabled={!validLatLng(cl.lat, cl.lng)}
+                                    onClick={() => validLatLng(cl.lat, cl.lng) && focusPoint(cl.lat!, cl.lng!)}
+                                  >
+                                    <b>{cl.name}</b>
+                                    <span>
+                                      {[
+                                        [cl.locality, cl.county].filter(Boolean).join(", "),
+                                        cl.amount != null ? `${cl.amount.toLocaleString("ro-RO")}${cl.currency ? ` ${cl.currency}` : ""}` : "",
+                                      ].filter(Boolean).join(" · ") || "—"}
+                                    </span>
+                                  </button>
+                                  {isAdmin(access) && (
+                                    <button
+                                      type="button"
+                                      className="danger icon-only-btn"
+                                      aria-label={`Șterge clientul ${cl.name}`}
+                                      title="Șterge clientul"
+                                      onClick={async () => {
+                                        if (!confirm(`Ștergeți clientul „${cl.name}”?`)) return;
+                                        await store.remove("clients", [cl.id]);
+                                        flash("Client șters.");
+                                      }}
+                                    >
+                                      <Icon name="trash" size={13} />
+                                    </button>
+                                  )}
+                                </li>
+                              ))}
+                              {partnerClients.length > 50 && (
+                                <li className="muted small">
+                                  Se afișează primii 50 din {partnerClients.length.toLocaleString("ro-RO")} clienți.
+                                </li>
+                              )}
+                            </ul>
+                          )}
                           <div className="li-actions">
                             <button
                               onClick={() => {
@@ -1692,9 +1778,12 @@ export default function App({
                                       .filter((c) => c.partner === p)
                                       .map((c) => c.id),
                                   );
+                                  if (selectedPartner === p) setSelectedPartner(undefined);
+                                  flash("Lista partenerului a fost ștearsă.");
                                 }}
                               >
-                                Arhivează lista
+                                <Icon name="trash" size={13} />
+                                <span>Șterge lista</span>
                               </button>
                             )}
                           </div>
@@ -2101,6 +2190,11 @@ export default function App({
             setEntrepreneurTarget(undefined);
             setPanelOpen(false);
           }}
+          onDelete={
+            isAdmin(access)
+              ? async () => { await removeEntrepreneur(entrepreneurTarget); }
+              : undefined
+          }
           onClose={() => setEntrepreneurTarget(undefined)}
         />
       )}
@@ -2113,6 +2207,11 @@ export default function App({
             setEntrepreneurDetailsTarget(undefined);
             flash("Antreprenor actualizat.");
           }}
+          onDelete={
+            isAdmin(access)
+              ? async () => { await removeEntrepreneur(entrepreneurDetailsTarget); }
+              : undefined
+          }
           onClose={() => setEntrepreneurDetailsTarget(undefined)}
         />
       )}
@@ -2122,6 +2221,11 @@ export default function App({
           geometry={draft ?? undefined}
           existing={editing ?? undefined}
           onSave={saveCommunity}
+          onDelete={
+            editing && isAdmin(access)
+              ? async () => { await removeCommunity(editing); }
+              : undefined
+          }
           onCancel={() => {
             setDraft(null);
             setEditing(null);

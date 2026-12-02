@@ -18,13 +18,14 @@ function initials(name: string) {
 }
 
 export default function EntrepreneurEditor({
-  entrepreneur, communities, onPlace, onMap, onPhoto, onClose,
+  entrepreneur, communities, onPlace, onMap, onPhoto, onDelete, onClose,
 }: {
   entrepreneur: Entrepreneur;
   communities: Community[];
   onPlace: (lat: number, lng: number, community?: Community) => Promise<void>;
   onMap: () => void;
   onPhoto: (revision: string | null) => void;
+  onDelete?: () => Promise<void>;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -291,6 +292,17 @@ export default function EntrepreneurEditor({
         )}
 
         <div className="actions">
+          {onDelete && (
+            <button
+              type="button"
+              className="danger modal-delete-btn"
+              disabled={busy}
+              onClick={() => void run(onDelete)}
+            >
+              <Icon name="trash" size={14} />
+              <span>Șterge antreprenorul</span>
+            </button>
+          )}
           <button type="button" disabled={busy} onClick={close}>Închide</button>
         </div>
 
